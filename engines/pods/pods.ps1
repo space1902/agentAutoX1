@@ -458,8 +458,10 @@ function Convertir-PodAFilaJson($pod, [bool] $prendido, [string] $serial, [strin
 }
 
 # Serializa las filas siempre como arreglo JSON ("[]" si no hay pods; Windows PowerShell 5.1 aplana arreglos de 0/1 elementos con el pipe).
+# $filas puede llegar como $null (un "foreach" sin pods no produce ningún valor, no un arreglo vacío), y @($null)
+# NO es un arreglo vacío: es un arreglo de un elemento que es $null, por eso se filtra explícitamente.
 function Convertir-FilasAJson($filas) {
-    $lista = @($filas)
+    $lista = @($filas | Where-Object { $null -ne $_ })
     if ($lista.Count -eq 0) { return '[]' }
     return (ConvertTo-Json -InputObject $lista -Depth 4)
 }
@@ -585,8 +587,45 @@ function Traer-Ventana($pod) {
 
 # ---------- instalación de BlueStacks ----------
 
+# Está la imagen Android 11 de 64 bits ($ImagenBase) registrada y con su disco en Engine.
+function Tiene-ImagenBase {
+    if (-not (Detectar-BlueStacks)) { return $false }
+    $t = Leer-Conf
+    return [bool](((Obtener-ConfValor $t 'bst.installed_images') -match $ImagenBase) -and (Test-Path (Join-Path $script:BsEngine "$ImagenBase\Root.vhd")))
+}
+
+function Mensaje-FaltaImagenBase {
+    $actual = Obtener-ConfValor (Leer-Conf) 'bst.installed_images'
+    if (-not $actual) { $actual = 'ninguna' }
+    return "BlueStacks está instalado, pero le falta la imagen Android 11 de 64 bits ($ImagenBase), que es la única con la que WhatsApp Business funciona bien. Imágenes instaladas ahora: $actual. " +
+           "Para arreglarlo: abre el Administrador de instancias de BlueStacks (Multi-Instance Manager) > Instancia nueva > Instancia nueva (Fresh) > Android 11 (64-bit) > Crear. " +
+           "Cuando termine la descarga, ábrela una vez hasta ver el escritorio de Android, cierra BlueStacks y vuelve a intentarlo."
+}
+
+# BlueStacks ya instalado pero sin Rvc64: abre el Administrador de instancias y espera a que el usuario la cree.
+function Instalar-ImagenBase {
+    Escribir (Mensaje-FaltaImagenBase) Yellow
+    Escribir 'Abro el Administrador de instancias. Este script espera hasta que la imagen Android 11 quede instalada (hasta 30 minutos).' Yellow
+    if (Test-Path $script:Mim) { Start-Process $script:Mim | Out-Null }
+    $limite = (Get-Date).AddMinutes(30)
+    while ((Get-Date) -lt $limite) {
+        if (Tiene-ImagenBase) { break }
+        Start-Sleep 10
+    }
+    if (-not (Tiene-ImagenBase)) { throw "La imagen Android 11 ($ImagenBase) no apareció en 30 minutos. Créala desde el Administrador de instancias y vuelve a ejecutar 'instalar'." }
+    Escribir "Imagen Android 11 ($ImagenBase) instalada." Green
+    if (Hay-BlueStacksAbierto) {
+        Escribir 'Cierra BlueStacks (todas sus ventanas) para aplicar la configuración. Espero hasta 5 minutos...' Yellow
+        $limite = (Get-Date).AddMinutes(5)
+        while ((Hay-BlueStacksAbierto) -and (Get-Date) -lt $limite) { Start-Sleep 5 }
+    }
+}
+
 function Instalar-BlueStacks {
-    if (Detectar-BlueStacks) { Escribir 'BlueStacks ya está instalado.' Green }
+    if (Detectar-BlueStacks) {
+        Escribir 'BlueStacks ya está instalado.' Green
+        if (-not (Tiene-ImagenBase)) { Instalar-ImagenBase }
+    }
     else {
         Escribir 'BlueStacks no está instalado. Lo instalo con winget (descarga de ~3,7 GB).' Yellow
         Escribir 'Ojo: saldrá una ventana de UAC (permisos de administrador) y luego la ventana del instalador de BlueStacks.' Yellow
@@ -630,9 +669,7 @@ function Calcular-Base([string] $t) {
 function Preparar-Base {
     if (-not (Detectar-BlueStacks)) { throw 'BlueStacks no está instalado. Ejecuta "instalar".' }
     $t = Leer-Conf
-    if ((Obtener-ConfValor $t 'bst.installed_images') -notmatch $ImagenBase) {
-        throw "BlueStacks no tiene la imagen Android 11 ($ImagenBase). Ejecuta 'instalar' (o créala desde el Administrador de instancias: Instancia nueva > Android 11)."
-    }
+    if ((Obtener-ConfValor $t 'bst.installed_images') -notmatch $ImagenBase) { throw (Mensaje-FaltaImagenBase) }
     if ((Calcular-Base $t) -eq $t) { return }
     $prendidos = Cerrar-PodsPrendidos
     Guardar-Conf (Aplicar-ConfGlobal (Calcular-Base (Leer-Conf)))
@@ -799,7 +836,10 @@ function Asegurar-BlueStacks {
         Instalar-BlueStacks
         if (-not (Detectar-BlueStacks)) { throw 'BlueStacks sigue sin estar disponible tras la instalación.' }
     }
-    if ((Obtener-ConfValor (Leer-Conf) 'bst.installed_images') -notmatch $ImagenBase) { Exigir-Interactivo "instalar la imagen $ImagenBase"; Instalar-BlueStacks }
+    if (-not (Tiene-ImagenBase)) {
+        if ($script:NoInteractivo) { throw (Mensaje-FaltaImagenBase) }
+        Instalar-ImagenBase
+    }
 }
 
 function Listar {

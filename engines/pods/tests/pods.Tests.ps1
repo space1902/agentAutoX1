@@ -114,6 +114,11 @@ Describe 'Convertir-PodAFilaJson / Convertir-FilasAJson' {
     It 'devuelve [] sin pods' {
         Convertir-FilasAJson @() | Should Be '[]'
     }
+    It 'devuelve [] cuando las filas llegan como $null (foreach sin pods), no "[null]"' {
+        # @($null) tiene Count 1 en PowerShell, no 0: este es el caso real que rompía la app con
+        # "invalid type: null, expected struct Pod" cuando Listar-Json no encontraba pods.
+        Convertir-FilasAJson $null | Should Be '[]'
+    }
     It 'devuelve un arreglo JSON aunque haya un solo pod' {
         $json = Convertir-FilasAJson @(Convertir-PodAFilaJson $pod $false '' '')
         $json.TrimStart().StartsWith('[') | Should Be $true
