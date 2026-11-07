@@ -32,6 +32,7 @@ const SHEET_COLUMN_FIELDS: { key: SheetColumnKey; label: string; hint: string }[
   { key: "flow", label: "Flujo o producto", hint: "Vacía = cuentan todas las filas." },
   { key: "adId", label: "ID del anuncio", hint: "Une cada venta con su anuncio de Meta." },
   { key: "adUrl", label: "URL del anuncio", hint: "" },
+  { key: "country", label: "País", hint: "Si tu hoja tiene el país (COL, MEX, Colombia…), manda sobre el teléfono y la campaña." },
   { key: "phone", label: "Teléfono", hint: "" },
   { key: "clientName", label: "Nombre del cliente", hint: "" },
   { key: "payerName", label: "Nombre del pagador", hint: "" },

@@ -23,11 +23,13 @@ export const DEFAULT_SHEET_COLUMNS = Object.freeze({
   bank: 'Banco',
   adId: 'ID anuncio',
   adUrl: 'URL anuncio',
+  // Country written in the sheet (COL, MEX, Colombia...). Empty by default: then the phone and the campaign decide.
+  country: '',
 });
 export const REQUIRED_SHEET_COLUMNS = Object.freeze(['valor']);
 const SHEET_COLUMN_LABELS = {
   registered: 'Fecha de registro', voucherDate: 'Fecha del comprobante', result: 'Resultado', valor: 'Valor', phone: 'Teléfono',
-  clientName: 'Nombre del cliente', payerName: 'Nombre del pagador', flow: 'Flujo', bank: 'Banco', adId: 'ID del anuncio', adUrl: 'URL del anuncio',
+  clientName: 'Nombre del cliente', payerName: 'Nombre del pagador', flow: 'Flujo', bank: 'Banco', adId: 'ID del anuncio', adUrl: 'URL del anuncio', country: 'País',
 };
 
 export const DEFAULT_CONFIG = Object.freeze({

@@ -52,7 +52,42 @@ export function sheetCsvUrl(sheetId, tab) {
 const unreadable = (detail) =>
   new SheetError(`No se pudo leer la hoja de pagos${detail ? ` (${detail})` : ''}. Revisa que esté compartida con «cualquier persona con el enlace» y que el ID y la pestaña sean correctos.`);
 
+const sheetBase = (sheetId) => `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}`;
+
+// The gviz export only returns the rows the sheet's active filter shows (a sales sheet filtered to one day or one
+// product would lose every other sale). The CSV export of a tab returns every row whatever the filter, but it needs
+// the tab's gid: read it from the public htmlview page, which lists each tab as {name, pageUrl ...gid=N}.
+const unescapeJs = (s) => s.replace(/\\x([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\u([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\(.)/g, '$1');
+
+export function tabGidFromHtmlview(html, tab) {
+  const want = normalizeText(tab);
+  for (const m of String(html ?? '').matchAll(/items\.push\(\{name: "((?:[^"\\]|\\.)*)", pageUrl: "((?:[^"\\]|\\.)*)"/g)) {
+    if (normalizeText(unescapeJs(m[1])) !== want) continue;
+    const gid = /[?&]gid=(-?\d+)/.exec(unescapeJs(m[2]))?.[1];
+    if (gid) return gid;
+  }
+  return null;
+}
+
+async function fetchFullTabCsv({ sheetId, tab, fetchImpl }) {
+  try {
+    const page = await fetchImpl(`${sheetBase(sheetId)}/htmlview`, { redirect: 'follow' });
+    if (!page?.ok) return null;
+    const gid = tabGidFromHtmlview(await page.text(), tab);
+    if (!gid) return null;
+    const response = await fetchImpl(`${sheetBase(sheetId)}/export?format=csv&gid=${gid}`, { headers: { Accept: 'text/csv' }, redirect: 'follow' });
+    if (!response?.ok) return null;
+    const text = await response.text();
+    return text.trimStart().startsWith('<') ? null : text;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchSheetCsv({ sheetId, tab, fetchImpl = globalThis.fetch }) {
+  const full = await fetchFullTabCsv({ sheetId, tab, fetchImpl });
+  if (full !== null) return full;
+  // Fallback: the gviz export (filtered rows only).
   let response;
   try {
     response = await fetchImpl(sheetCsvUrl(sheetId, tab), { headers: { Accept: 'text/csv' }, redirect: 'follow' });
@@ -115,6 +150,7 @@ export function parseComprobantes(csvText, { columns, validResult = '', today } 
       clientName: cell(r, 'clientName'),
       payerName: cell(r, 'payerName'),
       valor,
+      sheetCountry: cell(r, 'country'),
       bank: cell(r, 'bank'),
       flow,
       adId,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { COUNTRY_NAMES, DEFAULT_COUNTRY_TOKENS, campaignCountry, countryFromPhone, deriveCountry, flowCountry } from './country.js';
+import { COUNTRY_NAMES, DEFAULT_COUNTRY_TOKENS, campaignCountry, countryFromPhone, deriveCountry, flowCountry, sheetCountryCode } from './country.js';
 
 test('countryFromPhone uses the longest calling-code prefix', () => {
   assert.equal(countryFromPhone('573001234567'), 'CO');
@@ -53,4 +53,28 @@ test('deriveCountry: phone first, then the ad campaign, then the flow; reports h
 test('country names are available for the UI', () => {
   assert.equal(COUNTRY_NAMES.CO, 'Colombia');
   assert.equal(COUNTRY_NAMES.MX, 'México');
+});
+
+test('a WhatsApp internal id (…@lid) is not a phone number', () => {
+  assert.equal(countryFromPhone('1742835249367@lid'), '');
+  assert.equal(countryFromPhone('1158422802686@l'), '');
+  assert.equal(countryFromPhone('573209512775'), 'CO');
+});
+
+test('sheetCountryCode reads codes, country words and names', () => {
+  const words = { ...DEFAULT_COUNTRY_TOKENS, AR: ['arg', 'argentina'] };
+  assert.equal(sheetCountryCode('COL', words), 'CO');
+  assert.equal(sheetCountryCode('MEX', words), 'MX');
+  assert.equal(sheetCountryCode('ARG', words), 'AR');
+  assert.equal(sheetCountryCode('co', words), 'CO');
+  assert.equal(sheetCountryCode('Argentina', DEFAULT_COUNTRY_TOKENS), 'AR', 'by name even without a word');
+  assert.equal(sheetCountryCode('', words), '');
+  assert.equal(sheetCountryCode('???', words), '');
+});
+
+test('the sheet country wins over the phone and the campaign', () => {
+  const d = deriveCountry({ sheetCountry: 'COL', phone: '+5215512345678', campaignName: 'Ventas MEX' });
+  assert.deepEqual(d, { country: 'CO', source: 'hoja' });
+  assert.equal(deriveCountry({ sheetCountry: '', phone: '+5215512345678' }).source, 'telefono');
+  assert.equal(deriveCountry({ sheetCountry: '', phone: '1742835249367@lid', campaignName: 'Ventas MEX' }).country, 'MX', '@lid falls through to the campaign');
 });

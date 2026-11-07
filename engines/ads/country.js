@@ -38,6 +38,8 @@ export function scopeCountry(code, config) {
 }
 
 export function countryFromPhone(value) {
+  // "1742835249367@lid" is a WhatsApp internal id, not a phone number: its digits say nothing about the country.
+  if (String(value ?? '').includes('@')) return '';
   let digits = String(value ?? '').replace(/\D/g, '').replace(/^00/, '');
   if (digits.length < 8) return '';
   // A bare Colombian mobile (10 digits, starts with 3).
@@ -63,7 +65,20 @@ export function flowCountry(flow) {
   return '';
 }
 
-export function deriveCountry({ phone, campaignName, flow }, tokens = DEFAULT_COUNTRY_TOKENS) {
+// Country written in the sheet: a code ("CO"), a word of the country list ("COL", "MEX") or a name ("Colombia").
+export function sheetCountryCode(value, tokens = DEFAULT_COUNTRY_TOKENS) {
+  const text = String(value ?? '').trim();
+  if (!text) return '';
+  const code = text.toUpperCase();
+  if (/^[A-Z]{2}$/.test(code) && COUNTRY_NAMES[code]) return code;
+  return campaignCountry(text, tokens) || flowCountry(text);
+}
+
+// The sheet's own country column wins (the person who registered the sale knows it); then the phone prefix, the ad's
+// campaign name and the flow.
+export function deriveCountry({ sheetCountry, phone, campaignName, flow }, tokens = DEFAULT_COUNTRY_TOKENS) {
+  const bySheet = sheetCountryCode(sheetCountry, tokens);
+  if (bySheet) return { country: bySheet, source: 'hoja' };
   const byPhone = countryFromPhone(phone);
   if (byPhone) return { country: byPhone, source: 'telefono' };
   const byCampaign = campaignCountry(campaignName, tokens);

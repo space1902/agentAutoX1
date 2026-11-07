@@ -110,7 +110,7 @@ export interface Voucher {
   valorCop: number;
   /** ISO country code; empty when it could not be derived. */
   country: string;
-  /** How it was derived: telefono | campana | flujo | manual. */
+  /** How it was derived: hoja | telefono | campana | flujo | manual. */
   countrySource: string;
   /** The row is no longer in the sheet (kept in the history). */
   gone: boolean;
@@ -365,7 +365,7 @@ export interface TokenTestResult {
   accounts: { id: string; name: string; currency: string; timezone: string; status: number | null }[];
 }
 
-export type SheetColumnKey = "registered" | "voucherDate" | "result" | "valor" | "phone" | "clientName" | "payerName" | "flow" | "bank" | "adId" | "adUrl";
+export type SheetColumnKey = "registered" | "voucherDate" | "result" | "valor" | "phone" | "clientName" | "payerName" | "flow" | "bank" | "adId" | "adUrl" | "country";
 
 export interface AdsConfig {
   portfolios: Portfolio[];
@@ -612,7 +612,7 @@ export const countryName = (code: string) => (code ? (COUNTRY_NAMES[code] ?? cod
 /** Local calendar day of a timestamp (ms). */
 export const dayOfTs = (ts: number) => toIso(new Date(ts));
 
-export const SOURCE_LABEL: Record<string, string> = { telefono: "por teléfono", campana: "por campaña", flujo: "por flujo", manual: "manual" };
+export const SOURCE_LABEL: Record<string, string> = { hoja: "según la hoja", telefono: "por teléfono", campana: "por campaña", flujo: "por flujo", manual: "manual" };
 
 /** AAAA-MM-DD -> DD/MM/AAAA */
 export const dmy = (iso: string | null | undefined) => (iso ? iso.split("-").reverse().join("/") : "—");

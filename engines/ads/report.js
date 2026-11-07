@@ -131,7 +131,7 @@ export function buildReport({
   const identityOf = (adId) => (adId ? (identities[adId] ?? seen[adId] ?? fromAds(adId)) : null);
 
   // Country of a payment: manual/stored value, else derived (phone, then the ad's campaign, then the flow).
-  const saleCountry = (c) => c.country || deriveCountry({ phone: c.phone, campaignName: identityOf(c.adId)?.campaignName, flow: c.flow }, words).country;
+  const saleCountry = (c) => c.country || deriveCountry({ sheetCountry: c.sheetCountry, phone: c.phone, campaignName: identityOf(c.adId)?.campaignName, flow: c.flow }, words).country;
 
   // Payments of the flow that belong to a monitored ad, to an unknown ad, or to no ad at all.
   const flowRows = comprobantes.filter((c) => inRange(c.date) && matchesFlow(c.flow, config.flowPrefix));
@@ -358,7 +358,7 @@ export function buildReport({
         clientName: c.clientName ?? '',
         payerName: c.payerName ?? '',
         country: code,
-        countrySource: c.country ? (c.countrySource || 'telefono') : deriveCountry({ phone: c.phone, campaignName: identityOf(c.adId)?.campaignName, flow: c.flow }, words).source,
+        countrySource: c.country ? (c.countrySource || 'telefono') : deriveCountry({ sheetCountry: c.sheetCountry, phone: c.phone, campaignName: identityOf(c.adId)?.campaignName, flow: c.flow }, words).source,
         gone: Boolean(c.gone),
       };
     })

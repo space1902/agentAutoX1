@@ -118,7 +118,7 @@ export function deriveStoredCountries(store, config) {
   const changes = [];
   for (const r of store.comprobantesBetween('0000-01-01', '9999-12-31')) {
     if (r.countrySource === 'manual') continue;
-    const d = deriveCountry({ phone: r.phone, campaignName: identities[r.adId]?.campaignName, flow: r.flow }, config.countryWords);
+    const d = deriveCountry({ sheetCountry: r.sheetCountry, phone: r.phone, campaignName: identities[r.adId]?.campaignName, flow: r.flow }, config.countryWords);
     if (d.country !== r.country || d.source !== r.countrySource) changes.push({ key: r.key, country: d.country, source: d.source });
   }
   if (changes.length) store.setComprobanteCountries(changes);

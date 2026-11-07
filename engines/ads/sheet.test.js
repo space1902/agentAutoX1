@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { SheetError, dayMonthToIso, fetchSheetCsv, isValidResult, matchesFlow, parseComprobantes, sheetCsvUrl } from './sheet.js';
+import { SheetError, dayMonthToIso, fetchSheetCsv, isValidResult, matchesFlow, parseComprobantes, sheetCsvUrl, tabGidFromHtmlview } from './sheet.js';
 
 const HEADER =
   '"Registrado el","Resultado","Teléfono cliente","Nombre cliente","Valor","Banco","Nombre pagador","Documento pagador","Nombre destinatario","Documento destinatario","Cuenta / llave destino","Cuenta identificada","Fecha comprobante","Respuesta IA","Error IA","Flujo","ID anuncio","URL anuncio","ID clic WhatsApp","","",""';
@@ -27,6 +27,7 @@ test('parseComprobantes maps columns by header name and ignores blank trailing h
     clientName: 'Ana',
     payerName: 'Ana P',
     valor: 15000,
+    sheetCountry: '',
     bank: 'Nequi',
     flow: 'Bebidas - aporte',
     adId: '52552450147137',
@@ -197,4 +198,28 @@ test('a sales-only sheet: no result column and day/month dates', () => {
     ['2025-12-25', 50000, 'Pago válido'],
   ]);
   assert.equal(out.rows.filter((r) => isValidResult(r.result, 'Pago válido')).length, 2);
+});
+test('tabGidFromHtmlview finds a tab by name (case and accents ignored, JS escapes decoded)', () => {
+  const html = 'items.push({name: "VENTAS", pageUrl: "https:\\/\\/docs.google.com\\/spreadsheets\\/d\\/X\\/htmlview\\/sheet?headers\\x3dtrue&gid=1026439263", gid: "1"});'
+    + 'items.push({name: "REVISI\\u00d3N TASA", pageUrl: "https:\\/\\/x\\/sheet?headers\\x3dtrue&gid=77"});';
+  assert.equal(tabGidFromHtmlview(html, 'ventas'), '1026439263');
+  assert.equal(tabGidFromHtmlview(html, 'Revision tasa'), '77');
+  assert.equal(tabGidFromHtmlview(html, 'Otra'), null);
+  assert.equal(tabGidFromHtmlview('', 'VENTAS'), null);
+});
+
+test('fetchSheetCsv exports the whole tab (ignoring the sheet filter) and falls back to gviz', async () => {
+  const calls = [];
+  const html = 'items.push({name: "VENTAS", pageUrl: "https:\\/\\/x\\/sheet?headers\\x3dtrue&gid=42"});';
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    if (url.endsWith('/htmlview')) return { ok: true, status: 200, text: async () => html };
+    if (url.includes('/export?format=csv&gid=42')) return { ok: true, status: 200, text: async () => 'todas,las,filas' };
+    return { ok: true, status: 200, text: async () => 'solo,filtradas' };
+  };
+  assert.equal(await fetchSheetCsv({ sheetId: 'abc123', tab: 'Ventas', fetchImpl }), 'todas,las,filas');
+  assert.equal(calls.some((u) => u.includes('/gviz/')), false);
+  assert.equal(await fetchSheetCsv({ sheetId: 'abc123', tab: 'No existe', fetchImpl }), 'solo,filtradas', 'unknown tab: gviz');
+  const loginPage = async (url) => (url.includes('/gviz/') ? { ok: true, status: 200, text: async () => 'g,v' } : url.endsWith('/htmlview') ? { ok: true, status: 200, text: async () => html } : { ok: true, status: 200, text: async () => '<html>login' });
+  assert.equal(await fetchSheetCsv({ sheetId: 'abc123', tab: 'VENTAS', fetchImpl: loginPage }), 'g,v', 'an HTML answer from the export falls back to gviz');
 });

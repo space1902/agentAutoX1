@@ -181,6 +181,8 @@ export function createStore(file = ':memory:', { readOnly = false, defaultAccoun
     db.exec(SCHEMA);
     insightsRebuilt = migrate(db, defaultAccountId);
     if (!db.prepare('PRAGMA table_info(ads)').all().some((c) => c.name === 'first_spend_date')) addColumn(db, 'ads', 'first_spend_date TEXT');
+    // Country written in the sheet itself (e.g. a PAIS column), when the sheet has one: the most reliable source.
+    if (!db.prepare('PRAGMA table_info(comprobantes)').all().some((c) => c.name === 'sheet_country')) addColumn(db, 'comprobantes', "sheet_country TEXT NOT NULL DEFAULT ''");
     // Analysis views for the Analista (helper tables + views); rebuilt only when their version changes.
     if (installViews(db) || db.prepare('SELECT COUNT(*) n FROM ad_ct').get().n === 0) refreshAdCt(db);
   }
@@ -334,10 +336,10 @@ export function createStore(file = ':memory:', { readOnly = false, defaultAccoun
     // history is never deleted.
     syncComprobantes(rows, now) {
       const find = q('SELECT id FROM comprobantes WHERE key = ?');
-      const insert = q(`INSERT INTO comprobantes (key, date, registered, result, phone, valor, bank, flow, ad_id, ad_lossy, ad_url, client_name, payer_name, synced_at, first_seen)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      const insert = q(`INSERT INTO comprobantes (key, date, registered, result, phone, valor, bank, flow, ad_id, ad_lossy, ad_url, client_name, payer_name, sheet_country, synced_at, first_seen)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       const update = q(`UPDATE comprobantes SET date = ?, registered = ?, result = ?, phone = ?, valor = ?, bank = ?, flow = ?, ad_id = ?, ad_lossy = ?,
-        ad_url = ?, client_name = ?, payer_name = ?, synced_at = ?, missing_since = NULL WHERE key = ?`);
+        ad_url = ?, client_name = ?, payer_name = ?, sheet_country = ?, synced_at = ?, missing_since = NULL WHERE key = ?`);
       const markGone = q('UPDATE comprobantes SET missing_since = ? WHERE missing_since IS NULL AND key NOT IN (SELECT value FROM json_each(?))');
       tx(() => {
         const seen = new Map();
@@ -348,7 +350,7 @@ export function createStore(file = ':memory:', { readOnly = false, defaultAccoun
           seen.set(base, n + 1);
           const key = c.key ?? comprobanteKey(c, n);
           keys.push(key);
-          const args = [c.date, c.registered, c.result, c.phone, c.valor, c.bank, c.flow, c.adId, c.adLossy ? 1 : 0, c.adUrl, c.clientName ?? '', c.payerName ?? '', now];
+          const args = [c.date, c.registered, c.result, c.phone, c.valor, c.bank, c.flow, c.adId, c.adLossy ? 1 : 0, c.adUrl, c.clientName ?? '', c.payerName ?? '', c.sheetCountry ?? '', now];
           if (find.get(key)) update.run(...args, key);
           else insert.run(key, ...args, now);
         }
@@ -384,7 +386,7 @@ export function createStore(file = ':memory:', { readOnly = false, defaultAccoun
         WHERE c.date >= ? AND c.date <= ? ORDER BY c.date, c.id`).all(from, to).map((r) => ({
         key: r.key, registered: r.registered, date: r.date, result: r.result, phone: r.phone, valor: r.valor, bank: r.bank, flow: r.flow,
         adId: r.override_ad ?? r.ad_id, adSource: r.override_ad ? 'manual' : 'hoja', adLossy: r.override_ad ? false : r.ad_lossy === 1, adUrl: r.ad_url, clientName: r.client_name, payerName: r.payer_name, gone: r.missing_since != null, accepted: r.accepted_key != null,
-        country: r.override_country ?? r.country, countrySource: r.override_country ? 'manual' : r.country_source,
+        country: r.override_country ?? r.country, countrySource: r.override_country ? 'manual' : r.country_source, sheetCountry: r.sheet_country ?? '',
       })),
 
     upsertBudgetEvents(events, accountId = '') {
