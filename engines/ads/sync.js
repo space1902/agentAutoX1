@@ -6,7 +6,7 @@ import { deriveCountry } from './country.js';
 import { fetchAccount, fetchAds, fetchFirstSpendDate, fetchInsights } from './meta-data.js';
 import { PRINCIPAL_ID, redactAll, targetsFor } from './portfolios.js';
 import { redact } from './redact.js';
-import { fetchSheetCsv, parseComprobantes } from './sheet.js';
+import { fetchSheetCsv, fetchSheetCsvInfo, parseComprobantes } from './sheet.js';
 import { isMonitored } from './report.js';
 import { parseDateToIso } from './parse.js';
 import { addDays, daysBetween, localParts } from './time.js';
@@ -102,9 +102,9 @@ async function syncMeta({ store, config, targets, tokens, token, from, to, range
 
 async function syncSheet({ store, config, fetchImpl, now }) {
   try {
-    const csv = await fetchSheetCsv({ sheetId: config.sheetId, tab: config.sheetTab, fetchImpl });
+    const { csv, complete } = await fetchSheetCsvInfo({ sheetId: config.sheetId, tab: config.sheetTab, fetchImpl });
     const parsed = parseComprobantes(csv, { columns: config.sheetColumns, validResult: config.validResult });
-    store.syncComprobantes(parsed.rows, now());
+    store.syncComprobantes(parsed.rows, now(), { complete });
     return { ok: true, rows: parsed.rows.length, skippedTests: parsed.skippedTests, skippedNoDate: parsed.skippedNoDate };
   } catch (error) {
     return { ok: false, code: error?.code ?? 'SHEET', error: String(error?.message ?? error) };

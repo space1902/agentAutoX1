@@ -84,9 +84,15 @@ async function fetchFullTabCsv({ sheetId, tab, fetchImpl }) {
   }
 }
 
-export async function fetchSheetCsv({ sheetId, tab, fetchImpl = globalThis.fetch }) {
+export async function fetchSheetCsv(options) {
+  return (await fetchSheetCsvInfo(options)).csv;
+}
+
+// `complete` is false when only the gviz export answered: it may be missing the rows the sheet's filter hides, so a
+// row absent from it must not be taken as removed from the sheet.
+export async function fetchSheetCsvInfo({ sheetId, tab, fetchImpl = globalThis.fetch }) {
   const full = await fetchFullTabCsv({ sheetId, tab, fetchImpl });
-  if (full !== null) return full;
+  if (full !== null) return { csv: full, complete: true };
   // Fallback: the gviz export (filtered rows only).
   let response;
   try {
@@ -95,7 +101,7 @@ export async function fetchSheetCsv({ sheetId, tab, fetchImpl = globalThis.fetch
     throw unreadable('sin conexión');
   }
   if (!response.ok) throw unreadable(`HTTP ${response.status}`);
-  return response.text();
+  return { csv: await response.text(), complete: false };
 }
 
 // Rows of the sheet as plain objects. PRUEBA (test) rows are dropped; rows without any date are dropped.

@@ -334,7 +334,9 @@ export function createStore(file = ':memory:', { readOnly = false, defaultAccoun
 
     // Upserts the sheet rows by stable key. Rows that are no longer in the sheet are kept and flagged (missing_since):
     // history is never deleted.
-    syncComprobantes(rows, now) {
+    // `complete`: the rows are the whole sheet (not a filtered view). Only then is a stored row absent from them flagged
+    // as gone, and the sheet's first day remembered (gone rows from that day on are not counted, see comprobantesBetween).
+    syncComprobantes(rows, now, { complete = true } = {}) {
       const find = q('SELECT id FROM comprobantes WHERE key = ?');
       const insert = q(`INSERT INTO comprobantes (key, date, registered, result, phone, valor, bank, flow, ad_id, ad_lossy, ad_url, client_name, payer_name, sheet_country, synced_at, first_seen)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
@@ -354,7 +356,11 @@ export function createStore(file = ':memory:', { readOnly = false, defaultAccoun
           if (find.get(key)) update.run(...args, key);
           else insert.run(key, ...args, now);
         }
-        markGone.run(now, JSON.stringify(keys));
+        if (complete) {
+          markGone.run(now, JSON.stringify(keys));
+          const first = rows.reduce((min, c) => (c.date && (!min || c.date < min) ? c.date : min), '');
+          if (first) q('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run('sheetFirstDate', JSON.stringify(first));
+        }
       });
     },
     setComprobanteCountries(list) {
@@ -380,10 +386,15 @@ export function createStore(file = ':memory:', { readOnly = false, defaultAccoun
       return true;
     },
     acceptedKeys: () => new Set(q('SELECT key FROM comprobante_accepts').all().map((r) => r.key)),
+    // A row that left the sheet (missing_since) still counts when it is older than the sheet's first day (the sheet was
+    // archived or trimmed: history is kept). From that day on the sheet is the truth: a row missing from it was deleted
+    // there, or is a stale copy of a row stored earlier under another key, and counting it would double the sales.
     comprobantesBetween: (from, to) =>
       q(`SELECT c.*, o.country AS override_country, a.key AS accepted_key, m.ad_id AS override_ad FROM comprobantes c LEFT JOIN comprobante_overrides o ON o.key = c.key
         LEFT JOIN comprobante_accepts a ON a.key = c.key LEFT JOIN comprobante_ad_overrides m ON m.key = c.key
-        WHERE c.date >= ? AND c.date <= ? ORDER BY c.date, c.id`).all(from, to).map((r) => ({
+        WHERE c.date >= ? AND c.date <= ?
+          AND (c.missing_since IS NULL OR a.key IS NOT NULL OR c.date < COALESCE((SELECT json_extract(value, '$') FROM kv WHERE key = 'sheetFirstDate'), '9999'))
+        ORDER BY c.date, c.id`).all(from, to).map((r) => ({
         key: r.key, registered: r.registered, date: r.date, result: r.result, phone: r.phone, valor: r.valor, bank: r.bank, flow: r.flow,
         adId: r.override_ad ?? r.ad_id, adSource: r.override_ad ? 'manual' : 'hoja', adLossy: r.override_ad ? false : r.ad_lossy === 1, adUrl: r.ad_url, clientName: r.client_name, payerName: r.payer_name, gone: r.missing_since != null, accepted: r.accepted_key != null,
         country: r.override_country ?? r.country, countrySource: r.override_country ? 'manual' : r.country_source, sheetCountry: r.sheet_country ?? '',

@@ -16,6 +16,8 @@ function world({ sheet, failActivities = false } = {}) {
   const fetchImpl = async (url) => {
     calls.push(String(url));
     const u = new URL(url);
+    // The public htmlview lists the tabs; the full CSV export of the tab (every row, whatever the sheet filter) answers below.
+    if (u.hostname === 'docs.google.com' && u.pathname.endsWith('/htmlview')) return text('items.push({name: "Comprobantes", pageUrl: "https:\\/\\/x\\/sheet?gid=7"});');
     if (u.hostname === 'docs.google.com') return text([HEADER, ...(sheet ?? [sheetRow('15/08/2026 10:00:00', '573001234567', '15.000'), sheetRow('28/10/2026 10:00:00', '525512345678', '300')])].join('\n'));
     if (u.pathname.endsWith('/activities')) return failActivities ? json({ error: { code: 200, message: 'no' } }, 403) : json({ data: [] });
     if (u.pathname.endsWith('/insights')) {
@@ -108,4 +110,22 @@ test('Meta\'s "unknown" country is stored as no country', async () => {
   const { parseInsightRow } = await import('./meta-data.js');
   assert.equal(parseInsightRow({ date_start: '2026-10-29', ad_id: '1', country: 'unknown', spend: '5' }).country, '');
   assert.equal(parseInsightRow({ date_start: '2026-10-29', ad_id: '1', country: 'MX', spend: '5' }).country, 'MX');
+});
+
+test('a row missing from the full sheet stops counting from the sheet\'s first day on; older ones stay as history', () => {
+  const store = createStore();
+  const sale = (date, phone, valor) => ({ date, registered: date, result: 'Pago válido', phone, valor, bank: '', flow: '', adId: '', adLossy: false, adUrl: '' });
+  store.syncComprobantes([sale('2026-07-01', '1', 10), sale('2026-11-07', '2', 20), sale('2026-11-07', '3', 30)], 1);
+  // The sheet was trimmed (July archived) and one November row was deleted (or was a stale copy under another key).
+  store.syncComprobantes([sale('2026-11-07', '2', 20)], 2);
+  const rows = store.comprobantesBetween('2026-01-01', '2026-12-31');
+  assert.deepEqual(rows.map((r) => [r.date, r.valor, r.gone]), [['2026-07-01', 10, true], ['2026-11-07', 20, false]]);
+});
+
+test('a filtered (incomplete) read of the sheet never flags rows as gone', () => {
+  const store = createStore();
+  const sale = (date, phone, valor) => ({ date, registered: date, result: 'Pago válido', phone, valor, bank: '', flow: '', adId: '', adLossy: false, adUrl: '' });
+  store.syncComprobantes([sale('2026-11-07', '1', 10), sale('2026-11-07', '2', 20)], 1);
+  store.syncComprobantes([sale('2026-11-07', '2', 20)], 2, { complete: false });
+  assert.deepEqual(store.comprobantesBetween('2026-11-07', '2026-11-07').map((r) => [r.valor, r.gone]), [[10, false], [20, false]]);
 });
