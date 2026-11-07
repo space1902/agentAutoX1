@@ -173,10 +173,10 @@ function migrate(db, defaultAccountId = '') {
 // `defaultAccountId`: the account that rows from before accounts existed belong to (the principal account).
 export function createStore(file = ':memory:', { readOnly = false, defaultAccountId = '' } = {}) {
   const db = new DatabaseSync(file, readOnly ? { readOnly: true } : {});
+  // Several processes (the app's ticks, syncs and reports) share the database: wait for each other instead of failing.
+  db.exec('PRAGMA busy_timeout = 15000;');
   let insightsRebuilt = false;
   if (!readOnly) {
-    // Several processes (the app's ticks and syncs) can open a not-yet-migrated database at once: wait for each other.
-    db.exec('PRAGMA busy_timeout = 15000;');
     if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
     db.exec(SCHEMA);
     insightsRebuilt = migrate(db, defaultAccountId);
@@ -185,8 +185,11 @@ export function createStore(file = ':memory:', { readOnly = false, defaultAccoun
     if (installViews(db) || db.prepare('SELECT COUNT(*) n FROM ad_ct').get().n === 0) refreshAdCt(db);
   }
   const q = (sql) => db.prepare(sql);
+  // IMMEDIATE takes the write lock up front, so busy_timeout applies. A deferred BEGIN that reads and then writes fails
+  // at once with "database is locked" (SQLITE_BUSY_SNAPSHOT, no waiting) when another process wrote in between, which
+  // happens with several accounts syncing while the app's ticks and reports run.
   const tx = (fn) => {
-    db.exec('BEGIN');
+    db.exec('BEGIN IMMEDIATE');
     try {
       fn();
       db.exec('COMMIT');

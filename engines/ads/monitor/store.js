@@ -29,6 +29,8 @@ const json = (value) => JSON.stringify(value ?? null);
 
 export function createStore(path = ':memory:') {
   const db = new DatabaseSync(path);
+  // The alerts monitor and the app's commands can touch this database at the same time: wait instead of failing.
+  db.exec('PRAGMA busy_timeout = 15000;');
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
 
