@@ -103,7 +103,7 @@ async function syncMeta({ store, config, targets, tokens, token, from, to, range
 async function syncSheet({ store, config, fetchImpl, now }) {
   try {
     const csv = await fetchSheetCsv({ sheetId: config.sheetId, tab: config.sheetTab, fetchImpl });
-    const parsed = parseComprobantes(csv);
+    const parsed = parseComprobantes(csv, { columns: config.sheetColumns, validResult: config.validResult });
     store.syncComprobantes(parsed.rows, now());
     return { ok: true, rows: parsed.rows.length, skippedTests: parsed.skippedTests, skippedNoDate: parsed.skippedNoDate };
   } catch (error) {
@@ -178,8 +178,8 @@ export async function runAutoSync({ store, config, token, tokens, targets, fetch
   let sheetMin = null;
   if (plans.some((p) => !p.backfill)) {
     try {
-      const parsed = parseComprobantes(await fetchSheetCsv({ sheetId: config.sheetId, tab: config.sheetTab, fetchImpl }));
-      sheetMin = parsed.rows.map((r) => parseDateToIso(r.registered)).filter(Boolean).sort()[0] ?? null;
+      const parsed = parseComprobantes(await fetchSheetCsv({ sheetId: config.sheetId, tab: config.sheetTab, fetchImpl }), { columns: config.sheetColumns, validResult: config.validResult });
+      sheetMin = parsed.rows.map((r) => parseDateToIso(r.registered) ?? r.date).filter(Boolean).sort()[0] ?? null;
     } catch {
       /* the regular sync below reports the sheet problem */
     }

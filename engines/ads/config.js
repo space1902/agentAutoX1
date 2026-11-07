@@ -7,6 +7,29 @@ import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_COUNTRY_TOKENS } from './country.js';
 import { ACCOUNT_RE, PRINCIPAL_ID, SLUG_RE } from './portfolios.js';
 
+// Payments sheet columns: the header text of each field in the user's sheet (matched ignoring case and accents).
+// Empty = the field is not in the sheet. valor is required; an empty result means every row with a value is a sale (a sheet
+// that only lists sales) and an empty flow means every row counts.
+// The same column may serve two fields (e.g. one "PAGO RECIBIDO" column for both the result and the value).
+export const DEFAULT_SHEET_COLUMNS = Object.freeze({
+  registered: 'Registrado el',
+  voucherDate: 'Fecha comprobante',
+  result: 'Resultado',
+  valor: 'Valor',
+  phone: 'Telefono cliente',
+  clientName: 'Nombre cliente',
+  payerName: 'Nombre pagador',
+  flow: 'Flujo',
+  bank: 'Banco',
+  adId: 'ID anuncio',
+  adUrl: 'URL anuncio',
+});
+export const REQUIRED_SHEET_COLUMNS = Object.freeze(['valor']);
+const SHEET_COLUMN_LABELS = {
+  registered: 'Fecha de registro', voucherDate: 'Fecha del comprobante', result: 'Resultado', valor: 'Valor', phone: 'Teléfono',
+  clientName: 'Nombre del cliente', payerName: 'Nombre del pagador', flow: 'Flujo', bank: 'Banco', adId: 'ID del anuncio', adUrl: 'URL del anuncio',
+};
+
 export const DEFAULT_CONFIG = Object.freeze({
   // Legacy single account. With portfolios it only mirrors the principal portfolio's first account (the alerts monitor and
   // older readers use it); the default is what a pre-portfolio data dir was syncing.
@@ -20,6 +43,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   prefixVersion: 2,
   sheetId: '1DnfAORSuDSbfgxCffJ7fkdBexcVrLSHT8gQqQkh8urw',
   sheetTab: 'Comprobantes',
+  sheetColumns: DEFAULT_SHEET_COLUMNS,
   validResult: 'Pago válido',
   flowPrefix: 'Bebidas',
   currency: 'COP',
@@ -164,7 +188,7 @@ export function mergeConfig(partial = {}, base = DEFAULT_CONFIG) {
   for (const key of Object.keys(p)) {
     if (SECRET_KEYS.test(key)) throw new ConfigError('El token de Meta no se guarda en la configuración.');
   }
-  const out = { ...base, portfolios: structuredClone(base.portfolios ?? []), thresholds: { ...base.thresholds }, lifecycle: { ...base.lifecycle }, countries: structuredClone(base.countries), enabledCountries: [...base.enabledCountries], countryWords: structuredClone(base.countryWords) };
+  const out = { ...base, sheetColumns: { ...DEFAULT_SHEET_COLUMNS, ...(base.sheetColumns ?? {}) }, portfolios: structuredClone(base.portfolios ?? []), thresholds: { ...base.thresholds }, lifecycle: { ...base.lifecycle }, countries: structuredClone(base.countries), enabledCountries: [...base.enabledCountries], countryWords: structuredClone(base.countryWords) };
 
   if (p.adAccountId !== undefined) out.adAccountId = accountId(p.adAccountId);
   if (p.portfolios !== undefined) out.portfolios = normalizePortfolios(p.portfolios);
@@ -173,7 +197,15 @@ export function mergeConfig(partial = {}, base = DEFAULT_CONFIG) {
   if (p.graphVersion !== undefined) out.graphVersion = text(p.graphVersion, 'La versión de Graph', { pattern: /^v\d+\.\d+$/ });
   if (p.campaignPrefix !== undefined) out.campaignPrefix = text(p.campaignPrefix, 'El prefijo de campañas', { allowEmpty: true, max: 40 });
   if (p.sheetId !== undefined) out.sheetId = text(p.sheetId, 'El ID de la hoja', { pattern: /^[A-Za-z0-9_-]{10,100}$/ });
-  if (p.sheetTab !== undefined) out.sheetTab = text(p.sheetTab, 'La pestaña de la hoja', { max: 100 });
+  if (p.sheetColumns !== undefined) {
+    const cols = p.sheetColumns ?? {};
+    if (typeof cols !== 'object' || Array.isArray(cols)) throw new ConfigError('Las columnas de la hoja no son válidas.');
+    for (const key of Object.keys(DEFAULT_SHEET_COLUMNS)) {
+      if (cols[key] === undefined || cols[key] === null) continue;
+      out.sheetColumns[key] = text(cols[key], `La columna «${SHEET_COLUMN_LABELS[key]}»`, { allowEmpty: !REQUIRED_SHEET_COLUMNS.includes(key), max: 80 });
+    }
+  }
+  if (p.sheetTab !== undefined) out.sheetTab =text(p.sheetTab, 'La pestaña de la hoja', { max: 100 });
   if (p.validResult !== undefined) out.validResult = text(p.validResult, 'El resultado válido', { max: 100 });
   if (p.flowPrefix !== undefined) out.flowPrefix = text(p.flowPrefix, 'El prefijo de flujo', { allowEmpty: true, max: 100 });
   if (p.currency !== undefined) out.currency = text(p.currency, 'La moneda', { pattern: /^[A-Za-z]{3}$/ }).toUpperCase();

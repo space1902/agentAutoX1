@@ -1,7 +1,7 @@
 import { Save } from "lucide-react";
 import { useEffect, useState } from "react";
 import { errorText } from "../../lib/api";
-import { COUNTRY_NAMES, adsApi, countryName, type AdsConfig, type CountrySettings, type Lifecycle, type Thresholds } from "../../lib/adsApi";
+import { COUNTRY_NAMES, adsApi, countryName, type AdsConfig, type CountrySettings, type Lifecycle, type SheetColumnKey, type Thresholds } from "../../lib/adsApi";
 import { Notice } from "../ui";
 import AdsPortfolios from "./AdsPortfolios";
 
@@ -24,7 +24,21 @@ const THRESHOLD_LABELS: { key: keyof Thresholds; label: string; hint: string }[]
   { key: "watchRoas", label: "ROAS para vigilar", hint: "Por debajo de esto: «Apagar»." },
 ];
 
-type NumKey = Exclude<keyof Lifecycle, "testEnabled" | "budgetEnabled" | "notifyDesktop" | "notifyWhatsapp" | "testNotifyAt" | "postBudgetNotifyAt">;
+const SHEET_COLUMN_FIELDS: { key: SheetColumnKey; label: string; hint: string }[] = [
+  { key: "valor", label: "Valor del pago", hint: "Obligatoria." },
+  { key: "result", label: "Resultado", hint: "Vacía = cada fila con valor es una venta (hojas que solo anotan ventas)." },
+  { key: "voucherDate", label: "Fecha del comprobante", hint: "Se necesita al menos una de las dos fechas." },
+  { key: "registered", label: "Fecha de registro", hint: "" },
+  { key: "flow", label: "Flujo o producto", hint: "Vacía = cuentan todas las filas." },
+  { key: "adId", label: "ID del anuncio", hint: "Une cada venta con su anuncio de Meta." },
+  { key: "adUrl", label: "URL del anuncio", hint: "" },
+  { key: "phone", label: "Teléfono", hint: "" },
+  { key: "clientName", label: "Nombre del cliente", hint: "" },
+  { key: "payerName", label: "Nombre del pagador", hint: "" },
+  { key: "bank", label: "Banco", hint: "" },
+];
+
+type NumKey =Exclude<keyof Lifecycle, "testEnabled" | "budgetEnabled" | "notifyDesktop" | "notifyWhatsapp" | "testNotifyAt" | "postBudgetNotifyAt">;
 
 const LIFE_NUMBERS: { key: NumKey; label: string; hint: string }[] = [
   { key: "testNotifyDay", label: "Día del veredicto de prueba", hint: "El día 1 es el primer día con gasto. El veredicto llega solo ese día, a la hora de abajo." },
@@ -73,7 +87,8 @@ export default function AdsSettings({ detected, config, onTokenChange, onConfigS
     });
 
   const set = <K extends keyof AdsConfig>(key: K, value: AdsConfig[K]) => setDraft((d) => ({ ...d, [key]: value }));
-  const setLife = <K extends keyof Lifecycle>(key: K, value: Lifecycle[K]) => setDraft((d) => ({ ...d, lifecycle: { ...d.lifecycle, [key]: value } }));
+  const setColumn = (key: SheetColumnKey, value: string) => setDraft((d) => ({ ...d, sheetColumns: { ...d.sheetColumns, [key]: value } }));
+  const setLife =<K extends keyof Lifecycle>(key: K, value: Lifecycle[K]) => setDraft((d) => ({ ...d, lifecycle: { ...d.lifecycle, [key]: value } }));
   const setCountry = (code: string, patch: Partial<CountrySettings>) =>
     setDraft((d) => ({
       ...d,
@@ -122,7 +137,22 @@ export default function AdsSettings({ detected, config, onTokenChange, onConfigS
         <div className="field">
           <label htmlFor="ads-valid">Resultado que cuenta como venta</label>
           <input id="ads-valid" className="input" value={draft.validResult} onChange={(e) => set("validResult", e.target.value)} />
+          <small>Si la columna «Resultado» de abajo está vacía, este texto no se usa: cada fila con valor cuenta como venta.</small>
         </div>
+      </div>
+
+      <h3 className="ia-sub" style={{ marginTop: 10 }}>Columnas de la hoja</h3>
+      <p className="muted ads-note">
+        Escribe el título de cada columna tal como está en tu hoja (no importan mayúsculas ni tildes). Una misma columna puede servir para dos datos. Deja vacío lo que tu hoja no tenga. Las fechas pueden venir como «7/11» (sin año): se toma el año actual.
+      </p>
+      <div className="ia-grid">
+        {SHEET_COLUMN_FIELDS.map(({ key, label, hint }) => (
+          <div className="field" key={key}>
+            <label htmlFor={`ads-col-${key}`}>{label}</label>
+            <input id={`ads-col-${key}`} className="input" value={draft.sheetColumns?.[key] ?? ""} onChange={(e) => setColumn(key, e.target.value)} />
+            {hint && <small>{hint}</small>}
+          </div>
+        ))}
       </div>
 
       <h3 className="ia-sub" style={{ marginTop: 10 }}>Historial</h3>

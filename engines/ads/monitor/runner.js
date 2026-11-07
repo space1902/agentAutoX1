@@ -77,7 +77,7 @@ export async function startMonitor({ dataDir, env = process.env, emit = line, no
   const sheetRows = config.salesSource === 'meta'
     ? null
     : async () => {
-      const rows = parseComprobantes(await fetchSheetCsv({ sheetId: adsConfig.sheetId, tab: adsConfig.sheetTab, fetchImpl })).rows;
+      const rows = parseComprobantes(await fetchSheetCsv({ sheetId: adsConfig.sheetId, tab: adsConfig.sheetTab, fetchImpl }), { columns: adsConfig.sheetColumns, validResult: adsConfig.validResult }).rows;
       // Payments the user accepted by hand in the app count like valid ones (the sheet itself is never changed).
       const accepted = adsStore.acceptedKeys();
       return accepted.size ? keyRows(rows).map((r) => ({ ...r, accepted: accepted.has(r.key) })) : rows;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { SheetError, fetchSheetCsv, isValidResult, matchesFlow, parseComprobantes, sheetCsvUrl } from './sheet.js';
+import { SheetError, dayMonthToIso, fetchSheetCsv, isValidResult, matchesFlow, parseComprobantes, sheetCsvUrl } from './sheet.js';
 
 const HEADER =
   '"Registrado el","Resultado","Teléfono cliente","Nombre cliente","Valor","Banco","Nombre pagador","Documento pagador","Nombre destinatario","Documento destinatario","Cuenta / llave destino","Cuenta identificada","Fecha comprobante","Respuesta IA","Error IA","Flujo","ID anuncio","URL anuncio","ID clic WhatsApp","","",""';
@@ -132,4 +132,69 @@ test('the client (chat) name and the payer (voucher) name are read from their ow
   assert.equal(rows[0].payerName, 'Maria Titular');
   assert.equal(rows[1].clientName, '');
   assert.equal(rows[1].payerName, '');
+});
+
+// A sheet with its own headers (like a sales sheet "VENTAS"): the mapping says which column is which field.
+const CUSTOM = [
+  '"NOMBRE","FECHA","TELÉFONO","PRODUCTO","PAGO RECIBIDO","BANCO","ID ANUNCIO","LINK ANUNCIO"',
+  '"Ana","05/11/2026","573001112233","Curso","120.000","Nequi","52552450147137","https://fb.me/a"',
+  '"Prueba","05/11/2026","573000000000","Curso","1.000","Nequi","",""',
+  '"Luis","","573004445566","Curso","90.000","Bancolombia","",""',
+].join('\n');
+const CUSTOM_COLUMNS = {
+  registered: 'FECHA', voucherDate: 'FECHA', result: 'PAGO RECIBIDO', valor: 'PAGO RECIBIDO', phone: 'Telefono',
+  clientName: 'NOMBRE', payerName: 'NOMBRE', flow: 'PRODUCTO', bank: 'Banco', adId: 'ID anuncio', adUrl: 'LINK ANUNCIO',
+};
+
+test('a column mapping reads a sheet with its own headers (one column may serve two fields)', () => {
+  const out = parseComprobantes(CUSTOM, { columns: CUSTOM_COLUMNS });
+  assert.equal(out.rows.length, 1);
+  assert.equal(out.skippedTests, 1);
+  assert.equal(out.skippedNoDate, 1);
+  const [r] = out.rows;
+  assert.equal(r.date, '2026-11-05');
+  assert.equal(r.valor, 120000);
+  assert.equal(r.result, '120.000');
+  assert.equal(r.phone, '573001112233', 'accents and case are ignored when matching headers');
+  assert.equal(r.flow, 'Curso');
+  assert.equal(r.adId, '52552450147137');
+  assert.equal(r.adUrl, 'https://fb.me/a');
+});
+
+test('without a mapping the sheet still needs the default headers', () => {
+  assert.throws(() => parseComprobantes(CUSTOM), (e) => e instanceof SheetError && /«(Valor|Resultado)»/.test(e.message));
+});
+
+test('a mapped column that is not in the sheet, or no date column, is explained', () => {
+  assert.throws(() => parseComprobantes(CUSTOM, { columns: { ...CUSTOM_COLUMNS, valor: 'MONTO' } }), /«MONTO»/);
+  assert.throws(() => parseComprobantes(CUSTOM, { columns: { ...CUSTOM_COLUMNS, registered: '', voucherDate: 'Nope' } }), /fecha/);
+});
+
+test('an empty flow column means every row counts, without requiring a Flujo header', () => {
+  const out = parseComprobantes(CUSTOM, { columns: { ...CUSTOM_COLUMNS, flow: '' } });
+  assert.equal(out.rows.length, 1);
+  assert.equal(out.rows[0].flow, '');
+});
+test('day/month dates without a year take this year, or last year when that day has not come yet', () => {
+  assert.equal(dayMonthToIso('7/11', '2026-11-07'), '2026-11-07');
+  assert.equal(dayMonthToIso('25/12', '2026-11-07'), '2025-12-25');
+  assert.equal(dayMonthToIso('31/02', '2026-11-07'), null);
+  assert.equal(dayMonthToIso('7/11/2026', '2026-11-07'), null, 'full dates go through parseDateToIso');
+});
+
+test('a sales-only sheet: no result column and day/month dates', () => {
+  const csv = [
+    '"NOMBRE","FECHA","PRODUCTO","PAGO RECIBIDO","ID ANUNCIO"',
+    '"Ana","7/11","Curso","120000","52552450147137"',
+    '"Luis","6/11","Curso","",""',
+    '"Eva","25/12","Curso","50000",""',
+  ].join('\n');
+  const columns = { ...CUSTOM_COLUMNS, result: '', valor: 'PAGO RECIBIDO' };
+  const out = parseComprobantes(csv, { columns, validResult: 'Pago válido', today: '2026-11-07' });
+  assert.deepEqual(out.rows.map((r) => [r.date, r.valor, r.result]), [
+    ['2026-11-07', 120000, 'Pago válido'],
+    ['2026-11-06', 0, ''],
+    ['2025-12-25', 50000, 'Pago válido'],
+  ]);
+  assert.equal(out.rows.filter((r) => isValidResult(r.result, 'Pago válido')).length, 2);
 });

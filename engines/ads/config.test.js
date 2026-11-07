@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { DEFAULT_CONFIG, loadConfig, mergeConfig, saveConfig } from './config.js';
+import { DEFAULT_CONFIG, DEFAULT_SHEET_COLUMNS, loadConfig, mergeConfig, saveConfig } from './config.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ads-config-'));
 
@@ -222,4 +222,25 @@ test('saving portfolios replaces the list and keeps adAccountId in step', () => 
   const only = saveConfig(dir, { portfolios: [PF()[1]] });
   assert.equal(only.adAccountId, 'act_2222222222', 'first account of the first portfolio when there is no principal');
   assert.equal(/token/i.test(fs.readFileSync(path.join(dir, 'ads', 'config.json'), 'utf8')), false);
+});
+
+test('sheetColumns: defaults, a partial mapping keeps the rest, flow and result may be empty, valor may not', () => {
+  assert.deepEqual(DEFAULT_CONFIG.sheetColumns, DEFAULT_SHEET_COLUMNS);
+  const cfg = mergeConfig({ sheetColumns: { valor: 'PAGO RECIBIDO', flow: '' } });
+  assert.equal(cfg.sheetColumns.valor, 'PAGO RECIBIDO');
+  assert.equal(cfg.sheetColumns.flow, '');
+  assert.equal(cfg.sheetColumns.result, 'Resultado');
+  assert.throws(() => mergeConfig({ sheetColumns: { valor: '' } }), /columna/i);
+  assert.equal(mergeConfig({ sheetColumns: { result: '' } }).sheetColumns.result, '', 'no result column: every row with a value is a sale');
+  assert.throws(() => mergeConfig({ sheetColumns: ['x'] }), /columnas/i);
+});
+
+test('sheetColumns saved by the X1agente app survive loading and saving other settings', () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'ads'), { recursive: true });
+  const columns = { ...DEFAULT_SHEET_COLUMNS, result: 'PAGO RECIBIDO', valor: 'PAGO RECIBIDO', flow: 'PRODUCTO', registered: 'FECHA', voucherDate: 'FECHA' };
+  fs.writeFileSync(path.join(dir, 'ads', 'config.json'), JSON.stringify({ sheetId: '1OCLP9WQRVPtsCh4Tk5bbcn1pzTA6E8M4L0PFVHcKcu0', sheetTab: 'VENTAS', sheetColumns: columns }));
+  assert.deepEqual(loadConfig(dir).sheetColumns, columns);
+  saveConfig(dir, { campaignPrefix: 'all' });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'ads', 'config.json'), 'utf8')).sheetColumns, columns);
 });

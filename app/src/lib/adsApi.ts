@@ -365,6 +365,8 @@ export interface TokenTestResult {
   accounts: { id: string; name: string; currency: string; timezone: string; status: number | null }[];
 }
 
+export type SheetColumnKey = "registered" | "voucherDate" | "result" | "valor" | "phone" | "clientName" | "payerName" | "flow" | "bank" | "adId" | "adUrl";
+
 export interface AdsConfig {
   portfolios: Portfolio[];
   /** Countries shown in the views (default only CO). */
@@ -379,6 +381,8 @@ export interface AdsConfig {
   campaignPrefix: string;
   sheetId: string;
   sheetTab: string;
+  /** Header text of each field in the payments sheet (empty = not in the sheet; valor is required). */
+  sheetColumns: Record<SheetColumnKey, string>;
   validResult: string;
   flowPrefix: string;
   currency: string;
