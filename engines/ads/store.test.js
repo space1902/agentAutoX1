@@ -64,15 +64,16 @@ const voucher = (date, valor, extra = {}) => ({ registered: `${date} 10:00:00`, 
 
 test('syncComprobantes upserts by stable key, never deletes, and flags rows that left the sheet', () => {
   const s = createStore();
-  s.syncComprobantes([voucher('2026-10-27', 1000), voucher('2026-10-28', 2000)], 1);
+  s.syncComprobantes([voucher('2026-10-29', 1000), voucher('2026-10-28', 2000)], 1);
   s.syncComprobantes([voucher('2026-10-28', 2000, { result: 'Comprobante inválido' })], 2);
+  // The vanished row is newer than the sheet's first day (10-28): deleted there, so flagged. Older ones are history.
   const rows = s.comprobantesBetween('2026-10-01', '2026-10-31');
   assert.equal(rows.length, 2, 'the vanished row is kept');
-  assert.equal(rows.find((r) => r.date === '2026-10-27').gone, true);
+  assert.equal(rows.find((r) => r.date === '2026-10-29').gone, true);
   const kept = rows.find((r) => r.date === '2026-10-28');
   assert.equal(kept.gone, false);
   assert.equal(kept.result, 'Comprobante inválido', 'a corrected row keeps its identity and takes the new value');
-  s.syncComprobantes([voucher('2026-10-27', 1000), voucher('2026-10-28', 2000)], 3);
+  s.syncComprobantes([voucher('2026-10-29', 1000), voucher('2026-10-28', 2000)], 3);
   assert.equal(s.comprobantesBetween('2026-10-01', '2026-10-31').filter((r) => r.gone).length, 0, 'a returning row is no longer flagged');
 });
 

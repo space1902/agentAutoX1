@@ -33,7 +33,7 @@ function world({ sheet, failActivities = false } = {}) {
 }
 const at = (iso) => () => Date.parse(iso);
 const NOW = '2026-10-29T15:00:00Z';
-const timeRanges = (calls) => calls.filter((c) => c.includes('/insights') && c.includes('time_range')).map((c) => JSON.parse(new URL(c).searchParams.get('time_range')));
+const timeRanges = (calls) => calls.filter((c) => c.includes('/insights') && c.includes('time_range') && !c.includes('hourly_stats')).map((c) => JSON.parse(new URL(c).searchParams.get('time_range')));
 
 test('first auto sync backfills from the earliest day found, month by month, and remembers it', async () => {
   const store = createStore();
@@ -91,10 +91,10 @@ test('payment countries are derived and stored after the sync', async () => {
 test('payments that disappear from the sheet stay in the history', async () => {
   const store = createStore();
   await runAutoSync({ store, config: DEFAULT_CONFIG, token: TOKEN, fetchImpl: world().fetchImpl, now: at(NOW) });
-  await runAutoSync({ store, config: DEFAULT_CONFIG, token: TOKEN, fetchImpl: world({ sheet: [sheetRow('28/10/2026 10:00:00', '525512345678', '300')] }).fetchImpl, now: at(NOW) });
+  await runAutoSync({ store, config: DEFAULT_CONFIG, token: TOKEN, fetchImpl: world({ sheet: [sheetRow('15/08/2026 10:00:00', '573001234567', '15.000')] }).fetchImpl, now: at(NOW) });
   const rows = store.comprobantesBetween('2026-08-01', '2026-10-31');
   assert.equal(rows.length, 2);
-  assert.equal(rows.find((r) => r.date === '2026-08-15').gone, true);
+  assert.equal(rows.find((r) => r.date === '2026-10-28').gone, true);
 });
 
 test('without a token the sheet history still builds and no backfill is marked done', async () => {
@@ -119,7 +119,7 @@ test('a row missing from the full sheet stops counting from the sheet\'s first d
   // The sheet was trimmed (July archived) and one November row was deleted (or was a stale copy under another key).
   store.syncComprobantes([sale('2026-11-07', '2', 20)], 2);
   const rows = store.comprobantesBetween('2026-01-01', '2026-12-31');
-  assert.deepEqual(rows.map((r) => [r.date, r.valor, r.gone]), [['2026-07-01', 10, true], ['2026-11-07', 20, false]]);
+  assert.deepEqual(rows.map((r) => [r.date, r.valor, r.gone]), [['2026-07-01', 10, false], ['2026-11-07', 20, false], ['2026-11-07', 30, true]]);
 });
 
 test('a filtered (incomplete) read of the sheet never flags rows as gone', () => {
