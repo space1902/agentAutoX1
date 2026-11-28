@@ -31,11 +31,15 @@ test('no account or name filter keeps the old totals, including unattributed sal
 test('an account filter keeps that account\'s spend and only the sales that map to its ads', () => {
   const r = run({ accounts: { all: false, ids: ['act_22222'] } });
   assert.equal(r.kpis.gasto, 25000);
-  assert.equal(r.kpis.valor, 49000);
-  assert.equal(r.accounts.length, 1);
-  assert.ok(r.comprobantes.every((c) => ['B', 'C'].includes(c.adId)));
-  assert.ok(r.comprobantes.every((c) => c.accountId === 'act_22222'), 'each listed payment carries the account of its ad');
-  assert.ok(r.notes.some((n) => n.code === 'unattributed_sales' && n.count === 2));
+  assert.equal(r.kpis.valor, 49000 + 7000, 'payments without an ad still add to the earnings');
+  assert.ok(r.comprobantes.every((c) => ['B', 'C', ''].includes(c.adId)));
+  assert.ok(r.comprobantes.filter((c) => c.adId).every((c) => c.accountId === 'act_22222'), 'each listed ad payment carries the account of its ad');
+  const none = r.rows.find((g) => g.label === 'Sin campaña');
+  assert.equal(none.valor, 7000);
+  assert.equal(none.ventas, 1);
+  assert.equal(none.gasto, 0, 'the bucket never carries spend');
+  assert.equal(r.rows.find((g) => g.label === 'PZZ promo').valor, 40000, 'real ads keep their own metrics');
+  assert.ok(r.notes.some((n) => n.code === 'unattributed_sales' && n.count === 1 && /no se pudo identificar/.test(n.message)), 'only the payment with an unidentified ad id is left out');
 });
 
 test('selecting every account behaves as "all"', () => {
@@ -46,20 +50,20 @@ test('selecting every account behaves as "all"', () => {
 test('the name filter is contains, case-insensitive, comma separated (OR), and only counts sales of matching ads', () => {
   const r = run({ names: parseNamePrefixes(' ct , ,PZZ ') });
   assert.equal(r.kpis.gasto, 35000);
-  assert.equal(r.kpis.valor, 50000 + 40000 + 9000);
+  assert.equal(r.kpis.valor, 50000 + 40000 + 9000 + 7000);
   const ct = run({ names: parseNamePrefixes('ct') });
   assert.equal(ct.kpis.gasto, 15000);
-  assert.equal(ct.kpis.valor, 59000);
+  assert.equal(ct.kpis.valor, 59000 + 7000);
   assert.ok(ct.notes.some((n) => n.code === 'unattributed_sales'));
   assert.equal(run({ names: parseNamePrefixes('video') }).kpis.gasto, 10000, 'matches anywhere in the ad name');
-  assert.equal(run({ names: parseNamePrefixes('01 vid') }).kpis.valor, 50000);
+  assert.equal(run({ names: parseNamePrefixes('01 vid') }).kpis.valor, 50000 + 7000);
   assert.deepEqual(r.nameFilter, ['ct', 'pzz']);
 });
 
 test('account and name filters combine with the country filter', () => {
   const r = run({ accounts: { all: false, ids: ['act_22222'] }, names: ['ct'], country: 'CO' });
   assert.equal(r.kpis.gasto, 5000);
-  assert.equal(r.kpis.valor, 9000);
+  assert.equal(r.kpis.valor, 9000 + 7000);
 });
 
 test('spend in another currency is converted to the base currency', () => {

@@ -42,6 +42,9 @@ export const DEFAULT_CONFIG = Object.freeze({
     MX: Object.freeze({ currency: 'MXN', rateToCop: 0, autoRate: true, feePct: 0, costPerSale: 0, taxPct: 0 }),
     VE: Object.freeze({ currency: 'USD', rateToCop: 0, autoRate: true, feePct: 0, costPerSale: 0, taxPct: 0 }),
   }),
+  // Manual COP rate of currencies that are not a country currency (e.g. USD for a tool billed abroad). Used by Finanzas only
+  // when no live rate is saved for that currency.
+  financeRates: Object.freeze({}),
   // Minutes between automatic refreshes of today while the section is open (0 = off).
   autoRefreshMinutes: 15,
   // Suggested action rules (ported from the Looker report).
@@ -215,6 +218,23 @@ export function mergeConfig(partial = {}, base = DEFAULT_CONFIG) {
   for (const [code, list] of Object.entries(p.countryWords ?? {})) {
     if (!/^[A-Z]{2}$/.test(code) || !Array.isArray(list) || list.length > 12) throw new ConfigError('Las palabras de país deben ser una lista por código de 2 letras.');
     out.countryWords[code] = list.map((w) => text(w, 'La palabra de país', { max: 24 }).toLowerCase());
+  }
+  if (p.financeRates !== undefined) {
+    const entries = Object.entries(p.financeRates ?? {});
+    if (entries.length > 20) throw new ConfigError('Hay demasiadas tasas manuales.');
+    // Merged with the saved rates; an empty value or 0 removes one.
+    out.financeRates = { ...(base.financeRates ?? {}) };
+    for (const [cur, rate] of entries) {
+      if (!/^[A-Za-z]{3}$/.test(cur)) throw new ConfigError('La moneda de una tasa manual debe tener 3 letras (USD, EUR...).');
+      const code = cur.toUpperCase();
+      if (rate === '' || rate === null) {
+        delete out.financeRates[code];
+        continue;
+      }
+      const n = nonNegative(rate, `tasa a COP de ${code}`);
+      if (n > 0) out.financeRates[code] = n;
+      else delete out.financeRates[code];
+    }
   }
   if (p.autoRefreshMinutes !== undefined) {
     const n = Number(p.autoRefreshMinutes);

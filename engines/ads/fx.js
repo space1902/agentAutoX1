@@ -109,11 +109,12 @@ export function autoCurrencies(config) {
 
 // Fetches each live currency once and saves today's rate. Never throws: a failed currency keeps its last saved rate
 // and is reported in `errors`.
-export async function refreshFxRates({ store, config, today, fetchImpl = globalThis.fetch, now = Date.now, timeoutMs = TIMEOUT_MS }) {
+// `extraCurrencies`: other currencies to fetch too (e.g. the ones paid services are billed in).
+export async function refreshFxRates({ store, config, today, fetchImpl = globalThis.fetch, now = Date.now, timeoutMs = TIMEOUT_MS, extraCurrencies = [] }) {
   const rates = [];
   const errors = [];
   const results = await Promise.all(
-    autoCurrencies(config).map(async (currency) => {
+    [...new Set([...autoCurrencies(config), ...extraCurrencies.map((c) => String(c).toUpperCase()).filter((c) => /^[A-Z]{3}$/.test(c) && c !== 'COP')])].map(async (currency) => {
       try {
         return { currency, ...(await fetchRateToCop(currency, { fetchImpl, timeoutMs })) };
       } catch (error) {

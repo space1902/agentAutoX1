@@ -8,10 +8,10 @@ import { maskPhone, normalizeText, parseCt } from './parse.js';
 import { fxSummary, resolveRate } from './fx.js';
 import { isValidResult, matchesFlow } from './sheet.js';
 import { matchesName, scopeInsights } from './scope.js';
-import { hourOfRegistered, inHours } from './hours.js';
+import { hourOfPayment, inHours } from './hours.js';
 import { daysBetween, eachDate } from './time.js';
 
-export const NO_AD = 'Sin anuncio';
+export const NO_AD = 'Sin campaña';
 const NO_CT = 'Sin CT';
 const UNKNOWN_AD = 'unknown';
 export const NO_COUNTRY = 'Sin país';
@@ -74,7 +74,7 @@ export function joinByDateAndAd({ insights, sales, vatPct = 0, convert = (s) => 
 // A payment that is gone from the sheet (`gone`) or was discarded by hand (`rejected`) never counts (rejection wins
 // over acceptance); both stay in the vouchers list.
 const isLive = (c) => !c.gone && !c.rejected;
-const countsAsSale = (c, validResult) => isLive(c) && (Boolean(c.accepted) || isValidResult(c.result, validResult));
+export const countsAsSale = (c, validResult) => isLive(c) && (Boolean(c.accepted) || isValidResult(c.result, validResult));
 
 // rejected = discarded by hand; valid = sheet says valid; accepted = not valid in the sheet but accepted by hand;
 // invalid / review = pending.
@@ -156,9 +156,11 @@ export function buildReport({
     const id = identityOf(c.adId);
     return !id || isMonitored(id.campaignName, prefix);
   });
-  // With an account or name filter a payment counts only when it maps to an ad of that scope; the rest is reported in `notes`.
+  // With an account or name filter a payment with an ad id counts only when it maps to an ad of that scope; the rest is
+  // reported in `notes`. Payments with NO ad id belong to no account or name: they always count (own "Sin campaña" bucket, no spend).
   let unattributed = 0;
   const attributable = !filtering ? monitoredRows.filter((c) => !configured || configured.has(accountOfAd(c.adId))) : monitoredRows.filter((c) => {
+    if (!c.adId) return true;
     const id = identityOf(c.adId);
     if (!id || (accountSel && !accountOfAd(c.adId))) {
       if (isLive(c)) unattributed += 1;
@@ -167,13 +169,15 @@ export function buildReport({
     return (!accountSel || accountSel.has(accountOfAd(c.adId))) && matchesName({ adName: id.adName, adsetName: id.adsetName ?? seen[c.adId]?.adsetName ?? ads[c.adId]?.adsetName, campaignName: id.campaignName }, names);
   });
   const notes = unattributed
-    ? [{ code: 'unattributed_sales', count: unattributed, message: `${unattributed} ${unattributed === 1 ? 'pago sin anuncio identificable no se cuenta' : 'pagos sin anuncio identificable no se cuentan'} porque hay un filtro de cuenta o nombre. Quita el filtro para verlos.` }]
+    ? [{ code: 'unattributed_sales', count: unattributed, message: `${unattributed} ${unattributed === 1 ? 'pago con un anuncio que no se pudo identificar no se cuenta' : 'pagos con un anuncio que no se pudo identificar no se cuentan'} porque hay un filtro de cuenta o nombre. Quita el filtro para verlos.` }]
     : [];
   const withCountry = new Map(attributable.map((c) => [c, saleCountry(c)]));
-  const allSales = attributable.filter((c) => countsAsSale(c, config.validResult)).map((c) => ({ ...c, country: withCountry.get(c), hour: hourOfRegistered(c.registered) }));
+  const allSales = attributable.filter((c) => countsAsSale(c, config.validResult)).map((c) => ({ ...c, country: withCountry.get(c), ...hourOfPayment(c.registered, c.date) }));
   const sales = hours ? allSales.filter((s) => inHours(s.hour, hours)) : allSales;
   if (hours) {
-    const unreadable = allSales.filter((s) => s.hour === null).length;
+    const late = allSales.filter((s) => s.late).length;
+    if (late) notes.push({ code: 'hours_late_registered', count: late, message: `${late} ${late === 1 ? 'pago se registró en otro día y no tiene hora propia, por eso no se cuenta' : 'pagos se registraron en otro día y no tienen hora propia, por eso no se cuentan'} mientras hay un horario.` });
+    const unreadable = allSales.filter((s) => s.hour === null && !s.late).length;
     if (unreadable) notes.push({ code: 'hours_unreadable', count: unreadable, message: `${unreadable} ${unreadable === 1 ? 'pago no tiene hora legible y no se cuenta' : 'pagos no tienen hora legible y no se cuentan'} mientras hay un horario.` });
   }
   const vatPct = Math.max(0, Number(config.spendVatPct ?? 0));
@@ -251,7 +255,7 @@ export function buildReport({
     };
   };
 
-  // The real campaign of an ad (payments follow their ad id to it). No ad id: "Sin anuncio"; an ad Meta never told us about: unknown.
+  // The real campaign of an ad (payments follow their ad id to it). No ad id: "Sin campaña"; an ad Meta never told us about: unknown.
   const campaignGroupOf = (info) => {
     if (!info.adId) return { key: NO_AD, label: NO_AD };
     if (!info.known) return { key: UNKNOWN_AD, label: 'Anuncio desconocido' };
@@ -375,6 +379,13 @@ export function buildReport({
     if (!hourlyByCampaign.has(c.key)) hourlyByCampaign.set(c.key, newHours());
     hourlyByCampaign.get(c.key)[hour][field] += amount;
   };
+  const hourlyUnplaced = { ventas: 0, valor: 0 };
+  const unplacedByCampaign = new Map();
+  const unplacedOf = (adId) => {
+    const key = campaignGroupOf(describe(adId)).key;
+    if (!unplacedByCampaign.has(key)) unplacedByCampaign.set(key, { ventas: 0, valor: 0 });
+    return unplacedByCampaign.get(key);
+  };
   for (const h of hourlyScoped) {
     for (const p of sharesOf(h)) {
       const code = scopeCountry(p.country, config);
@@ -384,7 +395,16 @@ export function buildReport({
   }
   for (const s of allSales) {
     const code = scopeCountry(s.country, config);
-    if (code === null || !matches(code) || s.hour === null) continue;
+    if (code === null || !matches(code)) continue;
+    if (s.hour === null) {
+      // Late-registered (or unreadable time): no hour to chart, kept apart so it does not vanish from the hourly view.
+      hourlyUnplaced.ventas += 1;
+      hourlyUnplaced.valor += economics(s, config, s.country, fxRates).valor;
+      const u = unplacedOf(s.adId);
+      u.ventas += 1;
+      u.valor += economics(s, config, s.country, fxRates).valor;
+      continue;
+    }
     bump(s.adId, s.hour, 'ventas', 1);
     bump(s.adId, s.hour, 'valor', economics(s, config, s.country, fxRates).valor);
   }
@@ -397,9 +417,11 @@ export function buildReport({
     return hours;
   };
   finishHours(hourly);
-  const campaignHourly = [...hourlyByCampaign.entries()].map(([key, hours]) => ({ key, hourly: finishHours(hours) }));
+  const campaignHourly = [...hourlyByCampaign.entries()].map(([key, hours]) => ({ key, hourly: finishHours(hours), unplaced: unplacedByCampaign.get(key) ?? { ventas: 0, valor: 0 } }));
+  // A campaign whose only payments have no hour still gets its (empty-hours) series so the selector can show them.
+  for (const [key, u] of unplacedByCampaign) if (!hourlyByCampaign.has(key)) campaignHourly.push({ key, hourly: finishHours(newHours()), unplaced: u });
 
-  const rows = [...groups.values()]
+  const spendingRows = [...groups.values()]
     .map(({ adIds, hasAction, baseKey, ...row }) => {
       const metrics = metricsOf(row);
       const d = delivery.get(baseKey);
@@ -424,6 +446,50 @@ export function buildReport({
     })
     .sort((a, b) => b.gasto - a.gasto || b.valor - a.valor);
 
+  // Live campaigns (or ads) with nothing in the range still get a row at $0 (`noDelivery`), so what is running in Meta is
+  // never missing from the table. Same scope as the normal rows: monitored, account, name and country. Totals are unchanged.
+  const accountScope = accountSel ?? configured;
+  const noDeliveryRows = [];
+  const placed = new Set(groups.keys());
+  for (const [adId, ad] of Object.entries(ads)) {
+    if (!ad?.effectiveStatus || isInactiveStatus(ad.effectiveStatus)) continue;
+    const id = identityOf(adId);
+    if (!id || !isMonitored(id.campaignName, prefix)) continue;
+    if (accountScope && !accountScope.has(accountOfAd(adId))) continue;
+    if (!matchesName({ adName: id.adName, adsetName: id.adsetName ?? ad.adsetName, campaignName: id.campaignName }, names)) continue;
+    const entryCountry = scopeCountry(deriveCountry({ campaignName: id.campaignName }, words).country, config);
+    if (entryCountry === null || !matches(entryCountry)) continue;
+    const info = describe(adId, id);
+    const g = groupOf(info, entryCountry);
+    if (placed.has(g.key)) {
+      const prev = noDeliveryRows.find((r) => r.key === g.key);
+      if (prev) {
+        prev.adIdSet.add(adId);
+        if (group !== 'ad') prev.firstSpendDate = [prev.firstSpendDate, ad.firstSpendDate].filter(Boolean).sort()[0] ?? null;
+      }
+      continue;
+    }
+    placed.add(g.key);
+    noDeliveryRows.push({
+      key: g.key, label: g.label, ct: info.ct, adId: group === 'ad' ? info.adId : '', adName: group === 'ad' ? info.adName : '',
+      campaignId: info.campaignId, campaignName: info.campaignName, country: splitCountry ? entryCountry : '',
+      adIdSet: new Set([adId]), firstSpendDate: ad.firstSpendDate ?? null,
+    });
+  }
+  const noDeliveryOut = noDeliveryRows
+    .map(({ adIdSet, firstSpendDate, ...row }) => {
+      const ages = [...adIdSet].map((id) => dayOf(ads[id], today)).filter((n) => n !== null);
+      return {
+        ...zero(), ...row, ...metricsOf(zero()),
+        ageDays: ages.length ? Math.max(...ages) : null,
+        firstSpendDate,
+        effectiveStatus: group === 'ad' ? (ads[row.adId]?.effectiveStatus ?? null) : null,
+        raise: null, action: null, suggestedAction: null, paused: false, noDelivery: true,
+      };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label, 'es', { numeric: true }));
+  const rows = [...spendingRows, ...noDeliveryOut];
+
   const list = flowRows
     .filter((c) => attributable.includes(c))
     .filter((c) => scopeCountry(withCountry.get(c), config) !== null && matches(scopeCountry(withCountry.get(c), config)))
@@ -435,6 +501,7 @@ export function buildReport({
         key: c.key ?? '',
         date: c.date,
         registered: c.registered,
+        lateRegistered: hourOfPayment(c.registered, c.date).late,
         valor: c.valor,
         valorSheet: c.valorSheet ?? c.valor,
         valueOverridden: Boolean(c.valueOverridden),
@@ -488,6 +555,7 @@ export function buildReport({
     kpis: metricsOf(total),
     hours: hours ? { start: hours.start, end: hours.end, restricted: true } : { start: 0, end: 24, restricted: false },
     hourly,
+    hourlyUnplaced,
     // Hourly spend comes from Meta at ad level (one row per ad and hour), so campaign and name filters apply to it.
     campaignHourly,
     hourlySpend: { level: 'ad', available: hourlyInRange.length > 0, daysMissing: missingDays.size },

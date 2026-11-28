@@ -141,3 +141,13 @@ test('refreshFxRates skips countries that are disabled or use the manual rate, a
   });
   assert.deepEqual(onlyCo, { rates: [], errors: [] });
 });
+
+test('refreshFxRates also fetches extra currencies (the ones paid services use), without duplicates', async () => {
+  const store = createStore();
+  const cfg = mergeConfig({ enabledCountries: ['CO', 'MX'] });
+  const calls = [];
+  const fetchImpl = router({ 'open.er-api.com': () => ER(4000) }, calls);
+  const out = await refreshFxRates({ store, config: cfg, today: '2026-11-03', fetchImpl, now: () => 1, extraCurrencies: ['usd', 'MXN', 'COP', 'bad!'] });
+  assert.deepEqual(out.rates.map((r) => r.currency).sort(), ['MXN', 'USD']);
+  assert.equal(calls.length, 2);
+});

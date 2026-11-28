@@ -30,6 +30,8 @@ export default function AdsTable({ rows, group, emptyText = NO_DATA, restricted 
   const sorted = useMemo(() => {
     const factor = dir === "asc" ? 1 : -1;
     return [...rows].sort((a, b) => {
+      // Live campaigns with nothing in the range always stay at the bottom, whatever the sort.
+      if (Boolean(a.noDelivery) !== Boolean(b.noDelivery)) return a.noDelivery ? 1 : -1;
       if (sortKey === "label") return a.label.localeCompare(b.label, "es") * factor;
       return ((a[sortKey] ?? -1) - (b[sortKey] ?? -1)) * factor;
     });
@@ -71,8 +73,9 @@ export default function AdsTable({ rows, group, emptyText = NO_DATA, restricted 
                 <strong>{r.label}</strong>
                 <div className="muted ads-sub">
                   {group === "ad" && <>{r.campaignName || "—"} · </>}
-                  {r.ageDays !== null || r.action ? dayLabel(r) : "sin gasto de Meta"}
+                  {r.noDelivery ? null : r.ageDays !== null || r.action ? dayLabel(r) : "sin gasto de Meta"}
                   {r.paused ? " · apagada" : ""}
+                  {r.noDelivery ? <span>Sin entrega en estas fechas</span> : ""}
                   {r.raise ? ` · día ${r.raise.dayN} desde la subida (${dmy(r.raise.date).slice(0, 5)}, +${Math.round(r.raise.pct)} %)` : ""}
                   {!r.paused && r.effectiveStatus && r.effectiveStatus !== "ACTIVE" ? ` · ${r.effectiveStatus.toLowerCase()}` : ""}
                 </div>

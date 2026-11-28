@@ -31,6 +31,31 @@ export function hourOfRegistered(text) {
   return hour >= 0 && hour <= 23 && Number(m[2]) <= 59 ? hour : null;
 }
 
+// ISO day (YYYY-MM-DD) of a registration timestamp ("D/M/YYYY ..." day-first, or ISO), or null when unreadable.
+export function dayOfRegistered(text) {
+  const t = String(text ?? '');
+  let y;
+  let mo;
+  let d;
+  let m = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})(?!\d)/.exec(t);
+  if (m) [d, mo, y] = [m[1], m[2], m[3]].map(Number);
+  else if ((m = /^\s*(\d{4})-(\d{2})-(\d{2})(?!\d)/.exec(t))) [y, mo, d] = [m[1], m[2], m[3]].map(Number);
+  else return null;
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  if (mo < 1 || mo > 12 || date.getUTCDate() !== d) return null;
+  return date.toISOString().slice(0, 10);
+}
+
+// Hour a payment happened at. The registration time only says when the payment was logged: when it was logged on another
+// day than the payment's own `date` (a receipt of yesterday registered today) the hour of the payment is unknown.
+// `late` = registered on another (readable) day than `date`.
+export function hourOfPayment(registered, date) {
+  const day = dayOfRegistered(registered);
+  if (day === null) return { hour: null, late: false };
+  if (date && day !== String(date).slice(0, 10)) return { hour: null, late: true };
+  return { hour: hourOfRegistered(registered), late: false };
+}
+
 // Is an hour inside the window? No window = always; a payment without a readable time is outside any window.
 export function inHours(hour, window) {
   if (!window) return true;
