@@ -11,6 +11,8 @@ import DecisionsPanel from "../components/ads/DecisionsPanel";
 import CountriesPanel from "../components/ads/CountriesPanel";
 import DateRangeBar from "../components/ads/DateRangeBar";
 import HourlyChart from "../components/ads/HourlyChart";
+import MoneyAccountsPanel from "../components/ads/MoneyAccountsPanel";
+import MoneyAccountsView from "../components/ads/MoneyAccountsView";
 import VouchersPanel from "../components/ads/VouchersPanel";
 import { Banner, Card, Notice, Skeleton, StatCard } from "../components/ui";
 import { errorText } from "../lib/api";
@@ -77,12 +79,13 @@ import {
   type TrackingItem,
   type VouchersData,
 } from "../lib/adsApi";
+import { PERF_VIEWS, readPerfView, writePerfView, type MoneyReport, type PerfView } from "../lib/adsMoney";
 
 const GROUPS: { id: Group; label: string }[] = [
   { id: "campaign", label: "Campaña" },
   { id: "ad", label: "Anuncio" },
 ];
-type Tab = "resumen" | "decisiones" | "presupuestos" | "alertas" | "configuracion";
+type Tab = "resumen" | "decisiones" | "presupuestos" | "alertas" | "anuncios" | "configuracion";
 
 /** Opening the section only syncs when the last sync is older than this. */
 const STALE_MS = 5 * 60_000;
@@ -133,6 +136,11 @@ export default function Anuncios() {
   const [split, setSplit] = useState(false);
   const [tracking, setTracking] = useState<TrackingItem[]>([]);
   const [chartKey, setChartKey] = useState("");
+  // Which Rendimiento option is open (por cuenta / por país / por anuncio / Cuentas), remembered on this device.
+  const [perfView, setPerfView] = useState<PerfView>(() => readPerfView());
+  const [moneyReport, setMoneyReport] = useState<MoneyReport | null>(null);
+  // Bumped when the money accounts or their ads change, so the Cuentas view reads the engine again.
+  const [moneyTick, setMoneyTick] = useState(0);
   // The Comprobantes card has its own dates. null = it follows the page range (and reuses the report's list).
   const [vOwn, setVOwn] = useState<{ preset: Preset; custom: { from: string; to: string } } | null>(null);
   const [vData, setVData] = useState<VouchersData | null>(null);
@@ -172,6 +180,7 @@ export default function Anuncios() {
   const latest = useRef({ range, group, rangeValid, includesToday, tokenPresent, config, country, split, vOwn, vRange, vValid, accountsParam, nameFilter, hoursParam });
   latest.current = { range, group, rangeValid, includesToday, tokenPresent, config, country, split, vOwn, vRange, vValid, accountsParam, nameFilter, hoursParam };
   const budSeq = useRef(0);
+  const moneySeq = useRef(0);
   const seq = useRef(0);
   const vSeq = useRef(0);
 
@@ -423,6 +432,25 @@ export default function Anuncios() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, loaded, budValid, budRange.from, budRange.to, country, accountsParam, nameFilter, lastRefresh, loadBudgets]);
 
+  // Cuentas reads the local cache when its option is open and the range, the country, the last refresh or the accounts change.
+  useEffect(() => {
+    if (!loaded || tab !== "resumen" || perfView !== "cuentas" || !rangeValid) return;
+    const mine = ++moneySeq.current;
+    adsApi
+      .moneyReport(range.from, range.to, country)
+      .then((data) => {
+        if (mine === moneySeq.current) setMoneyReport(data);
+      })
+      .catch((e) => {
+        if (mine === moneySeq.current) setProblems([errorText(e)]);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, perfView, loaded, rangeValid, range.from, range.to, country, lastRefresh, moneyTick]);
+  const changePerfView = (view: PerfView) => {
+    setPerfView(view);
+    writePerfView(view);
+  };
+
   // "Actualizado hace X min" re-renders its text while the section is open; it never reloads data.
   // Data refreshes only on mount, on "Actualizar" and when the range/filters change (no polling, no scheduler events).
   useEffect(() => {
@@ -460,6 +488,7 @@ export default function Anuncios() {
   const chartOptions = (report?.campaignDaily ?? []).filter((c) => showInactive || !c.paused || c.key === chartKey);
   const chartSeries = chartOptions.find((c) => c.key === chartKey);
   const chartTitle = `${chartView === "hour" ? "Gasto y ventas por hora" : "Gasto contra valor por día"} · ${chartSeries ? chartSeries.campaign : "Todas las campañas"}`;
+  const hourlyUnplaced = chartSeries ? report?.campaignHourly?.find((c) => c.key === chartSeries.key)?.unplaced : report?.hourlyUnplaced;
   const hourlyData = chartSeries ? report?.campaignHourly?.find((c) => c.key === chartSeries.key)?.hourly : report?.hourly;
   const changeChartView = (view: ChartView) => {
     setChartView(view);
@@ -518,6 +547,7 @@ export default function Anuncios() {
         </button>
         <button role="tab" aria-selected={tab === "presupuestos"} className={`ia-tab ${tab === "presupuestos" ? "active" : ""}`} onClick={() => setTab("presupuestos")}>Presupuestos</button>
         <button role="tab" aria-selected={tab === "alertas"} className={`ia-tab ${tab === "alertas" ? "active" : ""}`} onClick={() => setTab("alertas")}>Alertas</button>
+        <button role="tab" aria-selected={tab === "anuncios"} className={`ia-tab ${tab === "anuncios" ? "active" : ""}`} onClick={() => setTab("anuncios")}>Anuncios</button>
         <button role="tab" aria-selected={tab === "configuracion"} className={`ia-tab ${tab === "configuracion" ? "active" : ""}`} onClick={() => setTab("configuracion")}>Configuración</button>
       </div>
 
@@ -572,6 +602,8 @@ export default function Anuncios() {
       )}
 
       {tab === "alertas" && <AlertsPanel />}
+
+      {tab === "anuncios" && <MoneyAccountsPanel today={today} onChanged={() => setMoneyTick((n) => n + 1)} />}
 
       {tab === "configuracion" && config && (
         <Card>
@@ -718,56 +750,75 @@ export default function Anuncios() {
         <p key={m} className="muted ads-note ads-inactive-note" role="status">{m}</p>
       ))}
 
-      {accountOptions.length > 1 && (report?.accounts?.length ?? 0) > 0 && (
-        <Card>
-          <div className="card-head">
-            <h2 className="card-title">Por cuenta</h2>
-            <span className="muted">Gasto (con IVA) y pagos atribuidos a cada cuenta; «Sin cuenta» son pagos que no se pueden ligar a un anuncio</span>
-          </div>
-          <table className="ads-table">
-            <thead>
-              <tr><th>Cuenta</th><th>Gasto</th><th>Ventas</th><th>Valor</th><th title="Valor / gasto sin IVA">ROAS</th></tr>
-            </thead>
-            <tbody>
-              {(report?.accounts ?? []).map((a) => (
-                <tr key={a.accountId || "none"}>
-                  <td>{a.name}{a.portfolioName ? <span className="muted"> · {a.portfolioName}</span> : null}</td>
-                  <td>{formatMoney(a.gasto)}</td>
-                  <td>{formatInt(a.ventas)}</td>
-                  <td>{formatMoney(a.valor)}</td>
-                  <td>{a.gasto > 0 ? formatRoas(a.roas) : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
-      )}
-
-      <Card>
-        <div className="card-head">
-          <h2 className="card-title">Por país</h2>
-          <span className="muted">Gasto por país de entrega · ventas por país del cliente</span>
-        </div>
-        {report ? <CountriesPanel countries={report.countries} selected={country} onSelect={changeCountry} /> : <Skeleton height={100} />}
-      </Card>
-
       <Card>
         <div className="card-head">
           <h2 className="card-title">Rendimiento</h2>
-          <div className="ia-tabs ads-group" role="tablist" aria-label="Agrupar por">
-            {GROUPS.map((g) => (
-              <button key={g.id} role="tab" aria-selected={group === g.id} className={`ia-tab ${group === g.id ? "active" : ""}`} onClick={() => setGroup(g.id)}>
-                {g.label}
+          <div className="ia-tabs ads-group ads-perf-tabs" role="tablist" aria-label="Ver el rendimiento por">
+            {PERF_VIEWS.map((v) => (
+              <button key={v.id} role="tab" aria-selected={perfView === v.id} className={`ia-tab ${perfView === v.id ? "active" : ""}`} onClick={() => changePerfView(v.id)}>
+                {v.label}
               </button>
             ))}
           </div>
         </div>
-        {report ? <AdsTable rows={shownRows} group={group} restricted={report.hours?.restricted ?? false} emptyText={allRows.length > 0 ? "Todo lo que gastó en este rango está desactivado. Marca «Mostrar desactivadas» para verlo." : undefined} /> : <Skeleton height={160} />}
-        {report && (
-          <p className="muted ads-note">
-            {report.settings.campaignPrefix && report.settings.campaignPrefix.toLowerCase() !== "all" ? `Solo campañas que empiezan por «${report.settings.campaignPrefix}»` : "Todas las campañas de la cuenta"} y pagos del flujo «{report.settings.flowPrefix || "todos"}». El «día N» cuenta desde el primer día con gasto.
-          </p>
+
+        {perfView === "cuenta" && (
+          <>
+            <p className="muted ads-note" style={{ marginTop: 0 }}>Gasto (con IVA) y pagos atribuidos a cada cuenta publicitaria; «Sin cuenta» son pagos que no se pueden ligar a un anuncio.</p>
+            {(report?.accounts?.length ?? 0) > 0 ? (
+              <table className="ads-table">
+                <thead>
+                  <tr><th>Cuenta</th><th>Gasto</th><th>Ventas</th><th>Valor</th><th title="Valor / gasto sin IVA">ROAS</th></tr>
+                </thead>
+                <tbody>
+                  {(report?.accounts ?? []).map((a) => (
+                    <tr key={a.accountId || "none"}>
+                      <td>{a.name}{a.portfolioName ? <span className="muted"> · {a.portfolioName}</span> : null}</td>
+                      <td>{formatMoney(a.gasto)}</td>
+                      <td>{formatInt(a.ventas)}</td>
+                      <td>{formatMoney(a.valor)}</td>
+                      <td>{a.gasto > 0 ? formatRoas(a.roas) : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : report ? (
+              <p className="muted">Todavía no hay gasto ni pagos por cuenta en este rango.</p>
+            ) : (
+              <Skeleton height={100} />
+            )}
+          </>
         )}
+
+        {perfView === "pais" && (
+          <>
+            <p className="muted ads-note" style={{ marginTop: 0 }}>Gasto por país de entrega · ventas por país del cliente</p>
+            {report ? <CountriesPanel countries={report.countries} selected={country} onSelect={changeCountry} /> : <Skeleton height={100} />}
+          </>
+        )}
+
+        {perfView === "anuncio" && (
+          <>
+            <div className="ads-perf-group">
+              <span className="muted">Agrupar por</span>
+              <div className="ia-tabs ads-group" role="tablist" aria-label="Agrupar por">
+                {GROUPS.map((g) => (
+                  <button key={g.id} role="tab" aria-selected={group === g.id} className={`ia-tab ${group === g.id ? "active" : ""}`} onClick={() => setGroup(g.id)}>
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {report ? <AdsTable rows={shownRows} group={group} restricted={report.hours?.restricted ?? false} emptyText={allRows.length > 0 ? "Todo lo que gastó en este rango está desactivado. Marca «Mostrar desactivadas» para verlo." : undefined} /> : <Skeleton height={160} />}
+            {report && (
+              <p className="muted ads-note">
+                {report.settings.campaignPrefix && report.settings.campaignPrefix.toLowerCase() !== "all" ? `Solo campañas que empiezan por «${report.settings.campaignPrefix}»` : "Todas las campañas de la cuenta"} y pagos del flujo «{report.settings.flowPrefix || "todos"}». El «día N» cuenta desde el primer día con gasto.
+              </p>
+            )}
+          </>
+        )}
+
+        {perfView === "cuentas" && <MoneyAccountsView report={moneyReport} onGoToSetup={() => setTab("anuncios")} />}
       </Card>
 
       <Card>
@@ -799,7 +850,7 @@ export default function Anuncios() {
           </p>
         )}
         {report ? (
-          chartView === "hour" ? (hourlyData ? <HourlyChart data={hourlyData} window={hoursChoice} /> : <p className="muted ads-note">Esta campaña no tiene ventas ni gasto por hora en el rango.</p>) : <AdsChart data={chartSeries ? chartSeries.daily : report.daily} />
+          chartView === "hour" ? (hourlyData ? <HourlyChart data={hourlyData} window={hoursChoice} unplaced={hourlyUnplaced} /> : <p className="muted ads-note">Esta campaña no tiene ventas ni gasto por hora en el rango.</p>) : <AdsChart data={chartSeries ? chartSeries.daily : report.daily} />
         ) : <Skeleton height={200} />}
       </Card>
 

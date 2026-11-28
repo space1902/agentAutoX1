@@ -95,7 +95,7 @@ export function parseDateToIso(value) {
   return null;
 }
 
-// Ad id from the sheet: digits only. Empty means "Sin anuncio". Scientific notation ("1.2E+17")
+// Ad id from the sheet: digits only. Empty means "Sin campaña". Scientific notation ("1.2E+17")
 // lost its digits when Sheets formatted the number, so it is treated as unknown.
 export function cleanAdId(value) {
   const s = String(value ?? '').trim();

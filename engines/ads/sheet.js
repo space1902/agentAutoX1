@@ -103,8 +103,10 @@ export const isValidResult = (result, validResult) => {
   return a !== '' && a === normalizeText(validResult);
 };
 
+// `prefix` may list several products separated by commas ("Bebidas, Navidad"); empty accepts every flow.
 export const matchesFlow = (flow, prefix) => {
-  const p = normalizeText(prefix);
-  if (!p) return true;
-  return normalizeText(flow).startsWith(p);
+  const prefixes = String(prefix ?? '').split(',').map(normalizeText).filter(Boolean);
+  if (!prefixes.length) return true;
+  const f = normalizeText(flow);
+  return prefixes.some((p) => f.startsWith(p));
 };

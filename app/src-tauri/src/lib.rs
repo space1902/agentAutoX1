@@ -688,6 +688,13 @@ async fn ads_config_set(state: State<'_, AppState>, config: Value) -> Result<Val
     blocking(move || ads::config_set(&settings, &config)).await
 }
 
+/// Money accounts commands (`money-accounts`, `money-account-save`, `money-account-delete`, `money-assign`, `money-report`).
+#[tauri::command]
+async fn ads_money(state: State<'_, AppState>, command: String, payload: Value) -> Result<Value, String> {
+    let settings = state.current();
+    blocking(move || ads::money(&settings, &command, &payload)).await
+}
+
 #[tauri::command]
 async fn ads_decisions(state: State<'_, AppState>) -> Result<Value, String> {
     let settings = state.current();
@@ -1143,6 +1150,7 @@ pub fn run() {
             ads_account_add,
             ads_config_get,
             ads_config_set,
+            ads_money,
             ads_decisions,
             ads_alerts_config_get,
             ads_alerts_config_set,

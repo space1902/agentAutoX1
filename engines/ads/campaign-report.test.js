@@ -68,9 +68,9 @@ test('payments follow their ad id to the campaign that owns it, even without ins
   assert.equal(rows.find((r) => r.campaignId === 'c2').valor, 30000);
 });
 
-test('payments without an ad id stay under "Sin anuncio" and are never guessed from a CT code', () => {
+test('payments without an ad id stay under "Sin campaña" and are never guessed from a CT code', () => {
   const { rows } = run();
-  const none = rows.find((r) => r.label === 'Sin anuncio');
+  const none = rows.find((r) => r.label === 'Sin campaña');
   assert.equal(none.valor, 7000);
   assert.equal(rows.filter((r) => r.campaignId).reduce((n, r) => n + r.valor, 0) + none.valor, run().kpis.valor);
 });
@@ -105,7 +105,7 @@ test('the voucher list names the campaign of each payment', () => {
   const byAd = Object.fromEntries(list.map((c) => [c.adId, c]));
   assert.equal(byAd.A5.campaign, 'CT 01 Col 2 - ventas');
   assert.equal(byAd.A2.campaign, 'CT 01 Col 2');
-  assert.equal(byAd[''].campaign, 'Sin anuncio');
+  assert.equal(byAd[''].campaign, 'Sin campaña');
 });
 
 test('there are no CT issues: any name is a valid campaign', () => {

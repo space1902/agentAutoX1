@@ -90,16 +90,15 @@ test('report and vouchers filter by account and by ad-name prefix', async () => 
 
   const one = await runAdsCommand('report', { from: '2026-10-28', to: '2026-10-29', group: 'ad', accounts: 'act_11111' }, c);
   assert.equal(one.kpis.gasto, 20000);
-  assert.equal(one.kpis.valor, 60000);
-  assert.ok(one.notes.length > 0);
+  assert.equal(one.kpis.valor, 60000 + 5000, 'the payment without an ad still adds to the earnings');
 
   const named = await runAdsCommand('report', { from: '2026-10-28', to: '2026-10-29', group: 'ad', name: ' pzz , ' }, c);
   assert.equal(named.kpis.gasto, 20000);
-  assert.equal(named.kpis.valor, 10000);
+  assert.equal(named.kpis.valor, 10000 + 5000);
   assert.deepEqual(named.nameFilter, ['pzz']);
 
   const v = await runAdsCommand('vouchers', { from: '2026-10-28', to: '2026-10-29', accounts: 'act_22222' }, c);
-  assert.deepEqual(v.comprobantes.map((x) => x.adId), ["2222200"]);
+  assert.deepEqual(v.comprobantes.map((x) => x.adId).sort(), ['', '2222200']);
   const vAll = await runAdsCommand('vouchers', { from: '2026-10-28', to: '2026-10-29' }, c);
   assert.equal(vAll.comprobantes.length, 3);
 

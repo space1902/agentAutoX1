@@ -118,7 +118,7 @@ test('campaigns that share a CT code are separate in the views, and sales follow
   store.syncComprobantes([sale({ adId: 'x1', valor: 50000 }), sale({ registered: '2026-10-01 11:00', adId: 'x4', valor: 7000 }), sale({ registered: '2026-10-01 12:00', adId: '', valor: 1000 })], 1);
   const rows = store.db.prepare('SELECT campaign_id, campaign, ROUND(SUM(spend)) AS spend, SUM(sales) AS sales, SUM(revenue_cop) AS revenue FROM v_campaign_daily GROUP BY campaign_id ORDER BY campaign_id').all().map((r) => ({ ...r }));
   assert.deepEqual(rows, [
-    { campaign_id: '', campaign: 'Sin anuncio', spend: 0, sales: 1, revenue: 1000 },
+    { campaign_id: '', campaign: 'Sin campaña', spend: 0, sales: 1, revenue: 1000 },
     { campaign_id: 'k1', campaign: 'CT 01 Col 2 - ventas', spend: 17106, sales: 1, revenue: 50000 },
     { campaign_id: 'k2', campaign: 'CT 01 Col 2', spend: 13011, sales: 1, revenue: 7000 },
     { campaign_id: 'k3', campaign: 'Branding', spend: 100, sales: 0, revenue: 0 },

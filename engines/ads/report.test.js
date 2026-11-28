@@ -76,7 +76,7 @@ test('KPIs add up spend of the monitored campaigns and every valid payment of th
 test('group by campaign keeps unattributed payments apart', () => {
   const { rows } = run('campaign');
   const byLabel = Object.fromEntries(rows.map((r) => [r.label, r]));
-  assert.deepEqual(Object.keys(byLabel).sort(), ['CT01 - ventas', 'CT02 - ventas', 'Sin anuncio']);
+  assert.deepEqual(Object.keys(byLabel).sort(), ['CT01 - ventas', 'CT02 - ventas', 'Sin campaña']);
   assert.equal(byLabel['CT01 - ventas'].gasto, 35000);
   assert.equal(byLabel['CT01 - ventas'].mensajes, 55);
   assert.equal(byLabel['CT01 - ventas'].ventas, 3);
@@ -88,8 +88,8 @@ test('group by campaign keeps unattributed payments apart', () => {
   assert.equal(byLabel['CT02 - ventas'].paused, true);
   assert.equal(byLabel['CT02 - ventas'].suggestedAction.label, 'Vigilar');
   assert.equal(byLabel['CT02 - ventas'].gasto, 30000);
-  assert.equal(byLabel['Sin anuncio'].action, null);
-  assert.equal(byLabel['Sin anuncio'].valor, 14000);
+  assert.equal(byLabel['Sin campaña'].action, null);
+  assert.equal(byLabel['Sin campaña'].valor, 14000);
 });
 
 test('day N counts from the first day with spend, not from created_time, and is null before any spend', () => {
@@ -144,7 +144,7 @@ test('comprobantes list carries phone and names, masks the short form, flags rev
   const review = list.find((c) => c.status !== 'valid');
   assert.equal(review.status, 'invalid');
   assert.equal(review.campaign, 'CT01 - ventas');
-  assert.equal(list.find((c) => c.adId === '').campaign, 'Sin anuncio');
+  assert.equal(list.find((c) => c.adId === '').campaign, 'Sin campaña');
   assert.equal(list.some((c) => c.valor === 77777 || c.valor === 9999 || c.valor === 11111), false);
 });
 
@@ -165,7 +165,9 @@ test('payments of an ad with no identity are kept under an unknown ad', () => {
 test('empty inputs produce zeros, never NaN', () => {
   const out = run('campaign', { insights: [], comprobantes: [] });
   assert.equal(out.kpis.roas, 0);
-  assert.deepEqual(out.rows, []);
+  // Only live campaigns (A and B are ACTIVE, both in c1) are listed, as a zero row without delivery.
+  assert.deepEqual(out.rows.map((r) => [r.campaignId, r.noDelivery, r.gasto]), [['c1', true, 0]]);
+  assert.equal(run('campaign', { insights: [], comprobantes: [], ads: {} }).rows.length, 0);
   assert.equal(out.daily.length, 2);
 });
 

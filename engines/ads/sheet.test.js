@@ -133,3 +133,10 @@ test('the client (chat) name and the payer (voucher) name are read from their ow
   assert.equal(rows[1].clientName, '');
   assert.equal(rows[1].payerName, '');
 });
+
+test('matchesFlow accepts several prefixes separated by commas', () => {
+  assert.equal(matchesFlow('Navidad - aporte', 'Bebidas, Navidad'), true);
+  assert.equal(matchesFlow('Bebidas MX - aporte', 'Bebidas, Navidad'), true);
+  assert.equal(matchesFlow('Barf Whats', 'Bebidas, Navidad'), false);
+  assert.equal(matchesFlow('Navidad - aporte', 'Bebidas,'), false, 'a trailing comma does not accept everything');
+});

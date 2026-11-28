@@ -23,7 +23,7 @@ pub const TOKEN_ENV: &str = "AGENTAUTO_META_TOKEN";
 /// The portfolio whose token keeps the original keyring entry `meta-token` (the migrated single account lives there).
 pub const PRINCIPAL: &str = "principal";
 
-const ALLOWED: &[&str] = &["portfolio-add", "account-add", "sync", "report", "vouchers", "status", "test-token", "config-get", "config-set", "tick", "decisions", "decision-status", "alerts-config-get", "alerts-config-set", "alerts-recent", "wa-status", "tracking", "comprobante-country", "comprobante-accept", "comprobante-reject", "comprobante-value", "comprobante-ad", "budget-plan", "activities-probe", "fx-refresh"];
+const ALLOWED: &[&str] = &["portfolio-add", "account-add", "sync", "report", "vouchers", "status", "test-token", "config-get", "config-set", "tick", "decisions", "decision-status", "alerts-config-get", "alerts-config-set", "alerts-recent", "wa-status", "tracking", "comprobante-country", "comprobante-accept", "comprobante-reject", "comprobante-value", "comprobante-ad", "budget-plan", "activities-probe", "fx-refresh", "money-accounts", "money-account-save", "money-account-delete", "money-assign", "money-report", "number-ads", "number-assign", "number-clear", "finance-report", "finance-service-save", "finance-service-delete", "finance-expense-save", "finance-expense-delete"];
 const DECISION_STATUSES: &[&str] = &["pending", "done", "ignored"];
 // "ct" is the legacy name of the campaign grouping; the engine treats it as "campaign".
 const GROUPS: &[&str] = &["campaign", "ct", "ad"];
@@ -605,6 +605,14 @@ pub fn config_get(settings: &Settings) -> Result<Value, String> {
 
 pub fn config_set(settings: &Settings, partial: &Value) -> Result<Value, String> {
     run_engine(settings, "config-set", &AdsArgs { stdin: true, ..Default::default() }, Some(partial), &[])
+}
+
+/// Money accounts and ad WhatsApp numbers (`money-*`, `number-*`, `finance-*`): the engine validates the payload, which travels through stdin.
+pub fn money(settings: &Settings, command: &str, payload: &Value) -> Result<Value, String> {
+    if !command.starts_with("money-") && !command.starts_with("number-") && !command.starts_with("finance-") {
+        return Err(format!("Comando de anuncios no permitido: {command}."));
+    }
+    run_engine(settings, command, &AdsArgs { stdin: true, ..Default::default() }, Some(payload), &[])
 }
 
 /// One scheduler step (budget snapshot + due decisions). Shares the sync lock so it never overlaps a manual sync.

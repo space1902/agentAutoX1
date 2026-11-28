@@ -157,7 +157,7 @@ export class Monitor {
       const sold = todaySales(sheet, { today, ...this.flowRules });
       const merge = (meta, fromSheet) => (this.salesSource === 'both' ? Math.max(meta, fromSheet) : fromSheet);
       ads = ads.map((a) => ({ ...a, purchases: merge(a.purchases, sold.byAd[a.id] ?? 0) }));
-      salesAds = [...ads, { id: UNATTRIBUTED, name: 'Sin anuncio', status: 'N/A', spend: 0, impressions: 0, clicks: 0, frequency: 0, purchases: sold.unattributed, conversations: 0 }];
+      salesAds = [...ads, { id: UNATTRIBUTED, name: 'Sin campaña', status: 'N/A', spend: 0, impressions: 0, clicks: 0, frequency: 0, purchases: sold.unattributed, conversations: 0 }];
     }
 
     // Sales = difference of cumulative purchases between polls of the same local day.

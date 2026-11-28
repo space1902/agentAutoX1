@@ -77,6 +77,31 @@ CREATE TABLE IF NOT EXISTS decisions (
   status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, notified_at INTEGER, updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS decisions_created ON decisions (created_at);
+-- Money accounts (bank / wallet) that receive the payments. Never in the sheet: a re-sync never touches them.
+-- pays_meta marks the account whose card pays the ads (at most one). ad_money_account says which account receives the
+-- payments of each ad (ad ids are unique across Meta).
+CREATE TABLE IF NOT EXISTS money_accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, country TEXT NOT NULL, opening_balance REAL NOT NULL DEFAULT 0,
+  opening_date TEXT NOT NULL, pays_meta INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ad_money_account (ad_id TEXT PRIMARY KEY, account_id INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ad_money_account_account ON ad_money_account (account_id);
+-- Finance: paid services and tools (recurring charges are computed from these rows, never stored) and one-off manual
+-- expenses. account_id is the money account that pays them (NULL = none). Never touched by a re-sync.
+CREATE TABLE IF NOT EXISTS finance_services (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, category TEXT NOT NULL, amount REAL NOT NULL, currency TEXT NOT NULL,
+  frequency TEXT NOT NULL, start_date TEXT NOT NULL, end_date TEXT NOT NULL DEFAULT '', billing_day INTEGER NOT NULL, account_id INTEGER,
+  active INTEGER NOT NULL DEFAULT 1, notes TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS finance_expenses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, concept TEXT NOT NULL, category TEXT NOT NULL, amount REAL NOT NULL, currency TEXT NOT NULL,
+  account_id INTEGER, notes TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS finance_expenses_date ON finance_expenses (date);
+-- WhatsApp number (digits, registry key: "57"+10 digits = the 10 digits) each ad points to. One number per ad, many ads
+-- per number. Keyed by the number, not by pod, so renaming or relinking a pod keeps it; never touched by a re-sync.
+CREATE TABLE IF NOT EXISTS ad_whatsapp_number (ad_id TEXT PRIMARY KEY, phone TEXT NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ad_whatsapp_number_phone ON ad_whatsapp_number (phone);
 -- Messages waiting for the WhatsApp channel (sent by the alerts monitor when it is connected).
 CREATE TABLE IF NOT EXISTS wa_outbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, source TEXT NOT NULL, created_at INTEGER NOT NULL, sent_at INTEGER
@@ -475,6 +500,116 @@ export function createStore(file = ':memory:', { readOnly = false, defaultAccoun
     markNotified(ids, now) {
       const stmt = q('UPDATE decisions SET notified_at = ? WHERE id = ?');
       tx(() => ids.forEach((id) => stmt.run(now, id)));
+    },
+
+    // ---- money accounts: where each ad's payments land (see accounts.js)
+    moneyAccounts: () =>
+      q('SELECT * FROM money_accounts ORDER BY id').all().map((r) => ({
+        id: r.id, name: r.name, country: r.country, openingBalance: r.opening_balance, openingDate: r.opening_date, paysMeta: r.pays_meta === 1,
+      })),
+    // Returns the new id. At most one account pays Meta: marking this one clears the flag of the others.
+    createMoneyAccount(a, now) {
+      let id = 0;
+      tx(() => {
+        if (a.paysMeta) q('UPDATE money_accounts SET pays_meta = 0').run();
+        id = Number(q('INSERT INTO money_accounts (name, country, opening_balance, opening_date, pays_meta, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(a.name, a.country, a.openingBalance ?? 0, a.openingDate, a.paysMeta ? 1 : 0, now, now).lastInsertRowid);
+      });
+      return id;
+    },
+    // Updates only the given fields; false when the account does not exist.
+    updateMoneyAccount(id, patch, now) {
+      const cur = q('SELECT * FROM money_accounts WHERE id = ?').get(id);
+      if (!cur) return false;
+      const next = {
+        name: patch.name ?? cur.name, country: patch.country ?? cur.country, openingBalance: patch.openingBalance ?? cur.opening_balance,
+        openingDate: patch.openingDate ?? cur.opening_date, paysMeta: patch.paysMeta ?? cur.pays_meta === 1,
+      };
+      tx(() => {
+        if (next.paysMeta) q('UPDATE money_accounts SET pays_meta = 0 WHERE id <> ?').run(id);
+        q('UPDATE money_accounts SET name = ?, country = ?, opening_balance = ?, opening_date = ?, pays_meta = ?, updated_at = ? WHERE id = ?')
+          .run(next.name, next.country, next.openingBalance, next.openingDate, next.paysMeta ? 1 : 0, now, id);
+      });
+      return true;
+    },
+    // Deleting an account unassigns its ads (their payments fall back to "Sin cuenta").
+    deleteMoneyAccount(id) {
+      const out = { deleted: false, unassigned: 0 };
+      tx(() => {
+        out.unassigned = Number(q('DELETE FROM ad_money_account WHERE account_id = ?').run(id).changes);
+        q('UPDATE finance_services SET account_id = NULL WHERE account_id = ?').run(id);
+        q('UPDATE finance_expenses SET account_id = NULL WHERE account_id = ?').run(id);
+        out.deleted = Number(q('DELETE FROM money_accounts WHERE id = ?').run(id).changes) > 0;
+      });
+      return out;
+    },
+    // { adId: accountId }
+    moneyAssignments: () => Object.fromEntries(q('SELECT ad_id, account_id FROM ad_money_account').all().map((r) => [r.ad_id, r.account_id])),
+    // Points the ads at an account (null = unassign).
+    assignAds(adIds, accountId) {
+      const put = q('INSERT INTO ad_money_account (ad_id, account_id) VALUES (?, ?) ON CONFLICT(ad_id) DO UPDATE SET account_id = excluded.account_id');
+      const drop = q('DELETE FROM ad_money_account WHERE ad_id = ?');
+      tx(() => {
+        for (const id of adIds) (accountId === null || accountId === undefined ? drop.run(id) : put.run(id, accountId));
+      });
+    },
+
+    // ---- finance: services / tools and manual expenses (see finance.js)
+    financeServices: () =>
+      q('SELECT * FROM finance_services ORDER BY active DESC, name COLLATE NOCASE, id').all().map((r) => ({
+        id: r.id, name: r.name, category: r.category, amount: r.amount, currency: r.currency, frequency: r.frequency, startDate: r.start_date,
+        endDate: r.end_date, billingDay: r.billing_day, accountId: r.account_id, active: r.active === 1, notes: r.notes,
+      })),
+    // Creates (no id) or updates a service; returns its id (null when the id does not exist).
+    saveFinanceService(sv, now) {
+      if (sv.id) {
+        const res = q('UPDATE finance_services SET name = ?, category = ?, amount = ?, currency = ?, frequency = ?, start_date = ?, end_date = ?, billing_day = ?, account_id = ?, active = ?, notes = ?, updated_at = ? WHERE id = ?')
+          .run(sv.name, sv.category, sv.amount, sv.currency, sv.frequency, sv.startDate, sv.endDate ?? '', sv.billingDay, sv.accountId ?? null, sv.active ? 1 : 0, sv.notes ?? '', now, sv.id);
+        return Number(res.changes) > 0 ? sv.id : null;
+      }
+      return Number(q('INSERT INTO finance_services (name, category, amount, currency, frequency, start_date, end_date, billing_day, account_id, active, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(sv.name, sv.category, sv.amount, sv.currency, sv.frequency, sv.startDate, sv.endDate ?? '', sv.billingDay, sv.accountId ?? null, sv.active ? 1 : 0, sv.notes ?? '', now, now).lastInsertRowid);
+    },
+    deleteFinanceService: (id) => Number(q('DELETE FROM finance_services WHERE id = ?').run(id).changes) > 0,
+    financeExpenses: () =>
+      q('SELECT * FROM finance_expenses ORDER BY date DESC, id DESC').all().map((r) => ({
+        id: r.id, date: r.date, concept: r.concept, category: r.category, amount: r.amount, currency: r.currency, accountId: r.account_id, notes: r.notes,
+      })),
+    saveFinanceExpense(e, now) {
+      if (e.id) {
+        const res = q('UPDATE finance_expenses SET date = ?, concept = ?, category = ?, amount = ?, currency = ?, account_id = ?, notes = ?, updated_at = ? WHERE id = ?')
+          .run(e.date, e.concept, e.category, e.amount, e.currency, e.accountId ?? null, e.notes ?? '', now, e.id);
+        return Number(res.changes) > 0 ? e.id : null;
+      }
+      return Number(q('INSERT INTO finance_expenses (date, concept, category, amount, currency, account_id, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(e.date, e.concept, e.category, e.amount, e.currency, e.accountId ?? null, e.notes ?? '', now, now).lastInsertRowid);
+    },
+    deleteFinanceExpense: (id) => Number(q('DELETE FROM finance_expenses WHERE id = ?').run(id).changes) > 0,
+
+    // ---- WhatsApp number of each ad (see numbers.js)
+    adNumbers: () => Object.fromEntries(q("SELECT ad_id, phone FROM ad_whatsapp_number").all().map((r) => [r.ad_id, r.phone])),
+    // Points the ads at a number; ads that were on ANOTHER number are reported in `moved`.
+    assignAdNumbers(adIds, phone, now) {
+      const prev = q("SELECT phone FROM ad_whatsapp_number WHERE ad_id = ?");
+      const put = q("INSERT INTO ad_whatsapp_number (ad_id, phone, updated_at) VALUES (?, ?, ?) ON CONFLICT(ad_id) DO UPDATE SET phone = excluded.phone, updated_at = excluded.updated_at");
+      const moved = [];
+      tx(() => {
+        for (const id of adIds) {
+          const before = prev.get(id)?.phone;
+          if (before && before !== phone) moved.push({ adId: id, from: before });
+          put.run(id, phone, now);
+        }
+      });
+      return { moved };
+    },
+    // Returns how many ads had a number.
+    clearAdNumbers(adIds) {
+      const drop = q("DELETE FROM ad_whatsapp_number WHERE ad_id = ?");
+      let n = 0;
+      tx(() => {
+        for (const id of adIds) n += Number(drop.run(id).changes);
+      });
+      return n;
     },
 
     enqueueWhatsapp(text, source, now) {

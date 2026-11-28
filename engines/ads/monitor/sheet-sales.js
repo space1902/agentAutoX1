@@ -67,7 +67,7 @@ export function mergeHourlyPurchases(metaRows, sheetCounts, source) {
   });
   for (const [key, count] of remaining) {
     const [date, hour, adId] = key.split('|');
-    rows.push({ date, hour: Number(hour), adId, adName: adId === UNATTRIBUTED ? 'Sin anuncio' : `Anuncio ${adId}`, spend: 0, impressions: 0, clicks: 0, purchases: count, conversations: 0 });
+    rows.push({ date, hour: Number(hour), adId, adName: adId === UNATTRIBUTED ? 'Sin campaña' : `Anuncio ${adId}`, spend: 0, impressions: 0, clicks: 0, purchases: count, conversations: 0 });
   }
   return rows;
 }
