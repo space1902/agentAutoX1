@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { DEFAULT_CONFIG } from './config.js';
-import { HoursError, hourOfRegistered, inHours, parseHoursArg } from './hours.js';
+import { HoursError, dayOfRegistered, hourOfRegistered, hourOfPayment, inHours, parseHoursArg } from './hours.js';
 import { buildReport } from './report.js';
 
 const NO_VAT = { ...DEFAULT_CONFIG, spendVatPct: 0 };
@@ -91,4 +91,39 @@ test('with a window the rows carry no suggested action (whole-day spend would ma
     assert.equal(r.rows[0].action, null);
     assert.equal(r.rows[0].suggestedAction, null);
   }
+});
+
+test('dayOfRegistered reads the day-first sheet timestamp (and ISO) as an ISO day', () => {
+  assert.equal(dayOfRegistered('12/11/2026 9:25:21'), '2026-11-12');
+  assert.equal(dayOfRegistered('1/2/2026 0:00:00'), '2026-02-01');
+  assert.equal(dayOfRegistered('2026-10-28 10:00'), '2026-10-28');
+  assert.equal(dayOfRegistered('31/02/2026 10:00:00'), null);
+  assert.equal(dayOfRegistered('9:25:21'), null);
+  assert.equal(dayOfRegistered(''), null);
+  assert.equal(dayOfRegistered(undefined), null);
+});
+
+test('hourOfPayment only trusts the hour when the registration day is the payment day', () => {
+  assert.deepEqual(hourOfPayment('11/11/2026 9:25:21', '2026-11-11'), { hour: 9, late: false });
+  assert.deepEqual(hourOfPayment('12/11/2026 9:25:21', '2026-11-11'), { hour: null, late: true });
+  assert.deepEqual(hourOfPayment('basura', '2026-11-11'), { hour: null, late: false });
+  assert.deepEqual(hourOfPayment('11/11/2026', '2026-11-11'), { hour: null, late: false });
+});
+
+test('a payment registered the day after its date counts in the day total but has no hour', () => {
+  const late = { ...pay('09:25', 7, 70000), registered: '29/10/2026 9:25:21' };
+  const rep = (hours) => buildReport({ insights: [ins(30000, 20)], comprobantes: [...comprobantes, late], identities, config: NO_VAT, from: '2026-10-28', to: '2026-10-28', today: '2026-10-29', hours });
+  const r = rep(undefined);
+  assert.equal(r.kpis.ventas, 7);
+  assert.equal(r.kpis.valor, 280000);
+  assert.equal(r.hourly.reduce((n, h) => n + h.ventas, 0), 6, 'the late payment is not placed on any hour');
+  assert.deepEqual(r.hourlyUnplaced, { ventas: 1, valor: 70000 });
+  assert.equal(r.comprobantes.find((c) => c.key === 'k7').lateRegistered, true);
+  assert.equal(r.comprobantes.find((c) => c.key === 'k1').lateRegistered, false);
+  assert.equal(r.notes.some((n) => n.code === 'hours_late_registered'), false, 'no window, no note');
+  const w = rep({ start: 8, end: 14 });
+  assert.equal(w.kpis.ventas, 2, 'under a window it is outside, like an unreadable time');
+  assert.equal(w.notes.find((n) => n.code === 'hours_late_registered').count, 1);
+  assert.match(w.notes.find((n) => n.code === 'hours_late_registered').message, /otro día/);
+  assert.equal(w.notes.some((n) => n.code === 'hours_unreadable'), false);
 });

@@ -1,6 +1,9 @@
 // Typed wrappers for the "Anuncios" section. The Meta token lives in the Windows Credential Manager:
 // the UI can only learn whether it exists, never read it.
 import { invoke } from "@tauri-apps/api/core";
+import type { ExpenseInput, FinanceReport, FinanceService, ManualExpense, ServiceInput } from "./finance";
+import type { NumberAdsData } from "./adsNumbers";
+import type { MoneyAccount, MoneyAccountsData, MoneyReport, MoneySaveInput } from "./adsMoney";
 
 /** Rows are real Meta campaigns (keyed by campaign id) or single ads; the CT code of a name never merges anything. */
 export type Group = "campaign" | "ad";
@@ -67,6 +70,8 @@ export interface AdRow extends Totals {
   suggestedAction?: AdAction | null;
   /** Every known ad of the row is off in Meta (paused, archived, deleted...). */
   paused?: boolean;
+  /** Live in Meta but with no spend or payments in the range: listed at $0 so it is not missing. */
+  noDelivery?: boolean;
   raise: Raise | null;
   country: string;
 }
@@ -88,6 +93,8 @@ export type VoucherStatus = "valid" | "accepted" | "invalid" | "review" | "rejec
 export interface Voucher {
   date: string;
   registered: string;
+  /** Registered on another day than `date`: its registration time is not a time of that day. */
+  lateRegistered?: boolean;
   /** Amount that counts: the corrected one when the user edited it, else the sheet value. */
   valor: number;
   /** Amount written in the sheet. */
@@ -102,7 +109,7 @@ export interface Voucher {
   ct: string;
   /** Campaign that owns the payment's ad ("" when the ad is unknown). */
   campaignId: string;
-  /** Full campaign name, "Sin anuncio" or "Anuncio desconocido". */
+  /** Full campaign name, "Sin campaña" or "Anuncio desconocido". */
   campaign: string;
   result: string;
   status: VoucherStatus;
@@ -137,6 +144,11 @@ export interface VouchersData {
 }
 
 /** One hour of the day (0-23, Bogota time): sales and value by payment registration, spend by delivery hour (all in COP). */
+export interface UnplacedSales {
+  ventas: number;
+  valor: number;
+}
+
 export interface HourPoint {
   hour: number;
   ventas: number;
@@ -242,7 +254,9 @@ export interface Report {
   /** Sales per hour of registration for the same scope, whatever the window (24 entries). */
   hourly?: HourPoint[];
   /** The same 24 hours per real campaign (same keys as campaignDaily), for the chart selector. */
-  campaignHourly?: { key: string; hourly: HourPoint[] }[];
+  campaignHourly?: { key: string; hourly: HourPoint[]; unplaced?: UnplacedSales }[];
+  /** Sales with no hour (registered on another day than their date): counted in the day, not on the hourly chart. */
+  hourlyUnplaced?: UnplacedSales;
   /** Hourly spend comes from Meta at ad level; daysMissing = days with daily spend but no hourly spend saved yet. */
   hourlySpend?: { level: string; available: boolean; daysMissing: number };
   rows: AdRow[];
@@ -401,6 +415,8 @@ export interface TokenTestResult {
 export type SheetColumnKey = "registered" | "voucherDate" | "result" | "valor" | "phone" | "clientName" | "payerName" | "flow" | "bank" | "adId" | "adUrl" | "country";
 
 export interface AdsConfig {
+  /** Manual COP rate of currencies without a live rate (USD...), used by Finanzas. */
+  financeRates?: Record<string, number>;
   portfolios: Portfolio[];
   /** Countries shown in the views (default only CO). */
   enabledCountries: string[];
@@ -583,6 +599,23 @@ export const adsApi = {
   /** Budget changes per campaign with the 3 days before/after and the suggested next budget. Reads stored data; never changes Meta. */
   budgetPlan: (from: string, to: string, country = "", accounts: string | null = null, name = "") =>
     invoke<BudgetPlan>("ads_budget_plan", { from, to, country: country || null, accounts, name: name.trim() || null }),
+  /** Money accounts (where each ad payments land): list with ads, create/update, delete, assign ads and the per-range report. */
+  moneyAccounts: () => invoke<MoneyAccountsData>("ads_money", { command: "money-accounts", payload: {} }),
+  moneyAccountSave: (input: MoneySaveInput) => invoke<{ account: MoneyAccount }>("ads_money", { command: "money-account-save", payload: input }),
+  moneyAccountDelete: (id: number) => invoke<{ id: number; unassigned: number }>("ads_money", { command: "money-account-delete", payload: { id } }),
+  moneyAssign: (adIds: string[], accountId: number | null) => invoke<{ assigned: number; accountId: number | null }>("ads_money", { command: "money-assign", payload: { adIds, accountId } }),
+  moneyReport: (from: string, to: string, country = "") => invoke<MoneyReport>("ads_money", { command: "money-report", payload: { from, to, country: country || undefined } }),
+  /** WhatsApp number of each ad (one number per ad). Messages are Meta's conversations started, not every WhatsApp message. */
+  numberAds: (from: string, to: string) => invoke<NumberAdsData>("ads_money", { command: "number-ads", payload: { from, to } }),
+  numberAssign: (adIds: string[], phone: string) => invoke<{ assigned: number; phone: string; moved: { adId: string; from: string }[] }>("ads_money", { command: "number-assign", payload: { adIds, phone } }),
+  numberClear: (adIds: string[]) => invoke<{ cleared: number }>("ads_money", { command: "number-clear", payload: { adIds } }),
+  /** Finanzas: income, expenses (services, manual, Meta) and balances; `accountId` is "", "none" or a money account id. */
+  financeReport: (from: string, to: string, period: string, accountId: string) =>
+    invoke<FinanceReport>("ads_money", { command: "finance-report", payload: { from, to, period, accountId } }),
+  financeServiceSave: (input: ServiceInput) => invoke<{ service: FinanceService }>("ads_money", { command: "finance-service-save", payload: input }),
+  financeServiceDelete: (id: number) => invoke<{ id: number }>("ads_money", { command: "finance-service-delete", payload: { id } }),
+  financeExpenseSave: (input: ExpenseInput) => invoke<{ expense: ManualExpense }>("ads_money", { command: "finance-expense-save", payload: input }),
+  financeExpenseDelete: (id: number) => invoke<{ id: number }>("ads_money", { command: "finance-expense-delete", payload: { id } }),
   status: () => invoke<AdsStatus>("ads_status"),
   configGet: () => invoke<{ config: AdsConfig; defaults: AdsConfig }>("ads_config_get"),
   configSet: (config: Partial<AdsConfig>) => invoke<{ config: AdsConfig }>("ads_config_set", { config }),

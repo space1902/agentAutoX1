@@ -223,3 +223,10 @@ test('fetchSheetCsv exports the whole tab (ignoring the sheet filter) and falls 
   const loginPage = async (url) => (url.includes('/gviz/') ? { ok: true, status: 200, text: async () => 'g,v' } : url.endsWith('/htmlview') ? { ok: true, status: 200, text: async () => html } : { ok: true, status: 200, text: async () => '<html>login' });
   assert.equal(await fetchSheetCsv({ sheetId: 'abc123', tab: 'VENTAS', fetchImpl: loginPage }), 'g,v', 'an HTML answer from the export falls back to gviz');
 });
+
+test('matchesFlow accepts several prefixes separated by commas', () => {
+  assert.equal(matchesFlow('Navidad - aporte', 'Bebidas, Navidad'), true);
+  assert.equal(matchesFlow('Bebidas MX - aporte', 'Bebidas, Navidad'), true);
+  assert.equal(matchesFlow('Barf Whats', 'Bebidas, Navidad'), false);
+  assert.equal(matchesFlow('Navidad - aporte', 'Bebidas,'), false, 'a trailing comma does not accept everything');
+});

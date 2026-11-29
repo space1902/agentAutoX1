@@ -244,3 +244,17 @@ test('sheetColumns saved by the X1agente app survive loading and saving other se
   saveConfig(dir, { campaignPrefix: 'all' });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'ads', 'config.json'), 'utf8')).sheetColumns, columns);
 });
+
+test('financeRates keeps manual COP rates of other currencies and validates them', () => {
+  assert.deepEqual(mergeConfig({ financeRates: { usd: 4000, eur: '', gbp: 0 } }).financeRates, { USD: 4000 });
+  assert.deepEqual(mergeConfig({}).financeRates, {});
+  assert.throws(() => mergeConfig({ financeRates: { US: 4000 } }), /3 letras/);
+  assert.throws(() => mergeConfig({ financeRates: { USD: -1 } }), /tasa a COP de USD/);
+});
+
+test('financeRates merges with the existing rates and an empty value removes one', () => {
+  const base = mergeConfig({ financeRates: { USD: 4000, EUR: 4500 } });
+  assert.deepEqual(mergeConfig({ financeRates: { GBP: 5000 } }, base).financeRates, { USD: 4000, EUR: 4500, GBP: 5000 });
+  assert.deepEqual(mergeConfig({ financeRates: { USD: 4100 } }, base).financeRates, { USD: 4100, EUR: 4500 });
+  assert.deepEqual(mergeConfig({ financeRates: { USD: '', EUR: 0 } }, base).financeRates, {});
+});

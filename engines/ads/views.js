@@ -59,7 +59,7 @@ export const VIEWS = {
   v_sales: {
     description: 'Pagos válidos (comprobantes) con su país y la campaña dueña del anuncio. Incluye el nombre del cliente. Incluye los de resultado «Pago válido» y los que el usuario aceptó a mano en la app (accepted_manually = 1); una fila = una venta. No incluye los pagos que ya no están en la hoja (salvo el historial anterior al primer día de la hoja) ni los que el usuario descartó en la app.',
     sql: `SELECT c.date AS date, ${COUNTRY('COALESCE(o.country, c.country)')} AS country, COALESCE(t.ct, 'Sin CT') AS ct,
-      COALESCE(ac.campaign_id, '') AS campaign_id, CASE WHEN COALESCE(m.ad_id, c.ad_id) = '' THEN 'Sin anuncio' ELSE COALESCE(ac.campaign_name, 'Anuncio desconocido') END AS campaign, COALESCE(m.ad_id, c.ad_id) AS ad_id,
+      COALESCE(ac.campaign_id, '') AS campaign_id, CASE WHEN COALESCE(m.ad_id, c.ad_id) = '' THEN 'Sin campaña' ELSE COALESCE(ac.campaign_name, 'Anuncio desconocido') END AS campaign, COALESCE(m.ad_id, c.ad_id) AS ad_id,
       COALESCE(vo.valor, c.valor) AS value, COALESCE(vo.valor, c.valor) * COALESCE(r.rate_to_cop, 1) AS value_cop, c.flow AS flow, c.result AS result, c.bank AS bank, c.client_name AS client_name,
       CASE WHEN a.key IS NOT NULL AND c.result NOT LIKE 'pago v_lido' THEN 1 ELSE 0 END AS accepted_manually
       FROM comprobantes c LEFT JOIN comprobante_overrides o ON o.key = c.key LEFT JOIN comprobante_accepts a ON a.key = c.key
@@ -73,7 +73,7 @@ export const VIEWS = {
       ['country', 'País del cliente (por teléfono, campaña o flujo) o «Sin país».'],
       ['ct', 'Etiqueta CT del nombre de la campaña (informativa), o «Sin CT».'],
       ['campaign_id', 'ID de la campaña dueña del anuncio que originó la venta (vacío si no se pudo asignar).'],
-      ['campaign', 'Nombre de esa campaña, «Sin anuncio» si el pago no trae anuncio o «Anuncio desconocido».'],
+      ['campaign', 'Nombre de esa campaña, «Sin campaña» si el pago no trae anuncio o «Anuncio desconocido».'],
       ['ad_id', 'ID del anuncio (vacío si no se pudo asignar).'],
       ['value', 'Valor (corregido a mano si el usuario lo editó en la app) en la moneda local del país (MXN en México, USD en Venezuela, COP en Colombia).'],
       ['value_cop', 'Valor convertido a COP con la tasa configurada (usa esta para sumar entre países).'],
@@ -160,7 +160,7 @@ export const VIEWS = {
       ['date', 'Día.'],
       ['country', 'País (el del gasto viene de Meta; el de la venta, del cliente).'],
       ['campaign_id', 'ID de la campaña en Meta (vacío = ventas sin anuncio).'],
-      ['campaign', 'Nombre completo de la campaña («Sin anuncio» para pagos sin anuncio).'],
+      ['campaign', 'Nombre completo de la campaña («Sin campaña» para pagos sin anuncio).'],
       ['spend', 'Gasto en COP CON IVA (el real). Úsalo para costo por venta (el ROAS usa spend_net).'],
       ['spend_net', 'Gasto en COP sin IVA: divisor del ROAS (no lo mezcles con spend en otras cuentas).'],
       ['vat', 'IVA del gasto (ya incluido en spend; no lo sumes otra vez).'],

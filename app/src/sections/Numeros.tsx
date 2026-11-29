@@ -1,9 +1,15 @@
+import { AnimatePresence } from "framer-motion";
 import { Hash, Layers, Link2, RefreshCw, Smartphone, TriangleAlert } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import NumberAdsPicker from "../components/ads/NumberAdsPicker";
+import { Modal } from "../components/Modal";
 import { DuplicateBanner } from "../components/DuplicateBanner";
 import { Tooltip } from "../components/Tooltip";
 import { HealthBadge, useLineHealth } from "../components/Health";
 import { Banner, Card, Notice, Pill, Skeleton, StatCard, type PillTone } from "../components/ui";
+import { adsApi, formatMoney } from "../lib/adsApi";
+import { todayIn } from "../lib/moneyInput";
+import { NUMBER_RANGES, NUMBER_RANGE_DEFAULT, numberRange, type NumberAdsData, type NumberRangeId } from "../lib/adsNumbers";
 import { duplicateText, formatPhone, mismatchText } from "../lib/phone";
 import { api, errorText, type NumberSource, type Registry, type RegistryRow } from "../lib/api";
 
@@ -35,6 +41,12 @@ export default function Numeros() {
   const [linked, setLinked] = useState<LinkedFilter>("todos");
   const [group, setGroup] = useState("");
   const health = useLineHealth();
+  // Ads of each number and the messages Meta attributes to them in the chosen range.
+  const [today] = useState(() => todayIn());
+  const [rangeId, setRangeId] = useState<NumberRangeId>(NUMBER_RANGE_DEFAULT);
+  const [numberData, setNumberData] = useState<NumberAdsData | null>(null);
+  const [numberError, setNumberError] = useState<string | null>(null);
+  const [picking, setPicking] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -55,6 +67,27 @@ export default function Numeros() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Only the latest answer counts: switching the range quickly must not let a slow old one overwrite the new one.
+  const numberSeq = useRef(0);
+  const loadNumbers = useCallback(async () => {
+    const r = numberRange(rangeId, today);
+    const mine = ++numberSeq.current;
+    try {
+      const data = await adsApi.numberAds(r.from, r.to);
+      if (mine !== numberSeq.current) return;
+      setNumberData(data);
+      setNumberError(null);
+    } catch (e) {
+      if (mine === numberSeq.current) setNumberError(errorText(e));
+    }
+  }, [rangeId, today]);
+  useEffect(() => {
+    void loadNumbers();
+  }, [loadNumbers]);
+  const totalsByKey = useMemo(() => new Map((numberData?.numbers ?? []).map((n) => [n.key, n])), [numberData]);
+  const adName = (id: string) => numberData?.ads.find((a) => a.adId === id)?.name ?? id;
+  const unregistered = !registry ? [] : (numberData?.numbers ?? []).filter((n) => !registry?.rows.some((r) => r.key === n.key));
 
   const rows = registry?.rows ?? [];
   const warningOf = (r: RegistryRow): string | null => {
@@ -100,6 +133,16 @@ export default function Numeros() {
       {podsError && <Notice>No se pudo leer la lista de pods (solo se muestran los testers): {podsError}</Notice>}
 
       <Card>
+        <div className="num-range" role="group" aria-label="Rango de los mensajes">
+          <span className="muted">Mensajes según Meta:</span>
+          <div className="seg">
+            {NUMBER_RANGES.map((x) => (
+              <button key={x.id} className={rangeId === x.id ? "on" : ""} onClick={() => setRangeId(x.id)}>{x.label}</button>
+            ))}
+          </div>
+          <span className="muted">Son las conversaciones que Meta atribuye a los anuncios de cada número, no todos los mensajes de WhatsApp. El gasto incluye IVA.</span>
+        </div>
+        {numberError && <Notice>{numberError}</Notice>}
         <div className="filters">
           <input className="input" type="search" placeholder="Buscar número, pod, tester, perfil…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Buscar" />
           <div className="seg" role="group" aria-label="Origen">
@@ -141,6 +184,8 @@ export default function Numeros() {
                   <th>Salud</th>
                   <th>Perfiles</th>
                   <th>Grupos</th>
+                  <th>Anuncios de Meta</th>
+                  <th className="num" title="Conversaciones que Meta atribuye a los anuncios de este número en el rango; no son todos los mensajes de WhatsApp">Mensajes según Meta</th>
                 </tr>
               </thead>
               <tbody>
@@ -175,11 +220,12 @@ export default function Numeros() {
                     <td>{r.testerId ? <HealthBadge health={health.lines[r.testerId]} /> : <span className="muted">Sin calentar</span>}</td>
                     <td>{r.profiles.length ? r.profiles.join(", ") : <span className="muted">–</span>}</td>
                     <td>{r.groups.length ? r.groups.join(", ") : <span className="muted">–</span>}</td>
+                    <NumberCells totals={totalsByKey.get(r.key)} adName={adName} loaded={numberData !== null} onPick={() => setPicking(r.key)} />
                   </tr>
                 ))}
                 {registry && visible.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="muted">
+                    <td colSpan={10} className="muted">
                       {rows.length === 0 ? "Todavía no hay números registrados." : "Ningún número coincide con los filtros."}
                     </td>
                   </tr>
@@ -189,6 +235,21 @@ export default function Numeros() {
           </div>
         )}
       </Card>
+
+      {unregistered.length > 0 && (
+        <Card>
+          <h2 className="card-title">Anuncios con un número no registrado</h2>
+          <p className="muted">Estos números tienen anuncios asociados pero ya no están en el registro: {unregistered.map((n) => `${formatPhone(n.key)} (${n.adIds.length} ${n.adIds.length === 1 ? "anuncio" : "anuncios"})`).join(", ")}. Las asociaciones se conservan; cámbialas desde la pestaña Anuncios de la sección Anuncios.</p>
+        </Card>
+      )}
+
+      <AnimatePresence>
+        {picking && numberData && (
+          <Modal title={`Anuncios del ${formatPhone(picking)}`} wide onClose={() => setPicking(null)}>
+            <NumberAdsPicker phoneKey={picking} ads={numberData.ads} onChanged={loadNumbers} />
+          </Modal>
+        )}
+      </AnimatePresence>
 
       {registry && (registry.podsWithoutPhone.length > 0 || registry.testersWithoutPhone.length > 0) && (
         <Card>
@@ -207,5 +268,31 @@ export default function Numeros() {
         </Card>
       )}
     </div>
+  );
+}
+
+function NumberCells({ totals, adName, loaded, onPick }: { totals: { adIds: string[]; mensajes: number; gasto: number } | undefined; adName: (id: string) => string; loaded: boolean; onPick: () => void }) {
+  const n = totals?.adIds.length ?? 0;
+  return (
+    <>
+      <td>
+        {n > 0 ? (
+          <span title={totals!.adIds.map(adName).join(", ")}>{n} {n === 1 ? "anuncio" : "anuncios"}</span>
+        ) : (
+          <span className="muted">{loaded ? "Ninguno" : "–"}</span>
+        )}{" "}
+        <button className="btn ghost sm" onClick={onPick} disabled={!loaded}>{n > 0 ? "Editar" : "Asociar"}</button>
+      </td>
+      <td className="num">
+        {n > 0 ? (
+          <>
+            {totals!.mensajes}
+            <div className="muted ads-sub">{formatMoney(totals!.gasto)} de gasto</div>
+          </>
+        ) : (
+          <span className="muted">–</span>
+        )}
+      </td>
+    </>
   );
 }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { formatInt, formatMoney, formatRoas, type HourPoint } from "../../lib/adsApi";
+import { formatInt, formatMoney, formatRoas, type HourPoint, type UnplacedSales } from "../../lib/adsApi";
 import { hourLabel, inHoursWindow, isWholeDay, type HoursWindow } from "../../lib/adsFilters";
 import { niceMax } from "./AdsChart";
 
@@ -11,7 +11,7 @@ const TICKS = 4;
 const shortMoney = (v: number) => (v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1).replace(".", ",")} M` : v >= 1000 ? `${Math.round(v / 1000)} k` : String(Math.round(v)));
 
 /** Hand-rolled SVG like the daily chart: 24 bars (sales per hour of registration) plus two lines on the right money axis: value (payments) and spend (with IVA, by delivery hour). The chosen window is highlighted. */
-export default function HourlyChart({ data, window: win }: { data: HourPoint[]; window: HoursWindow }) {
+export default function HourlyChart({ data, window: win, unplaced }: { data: HourPoint[]; window: HoursWindow; unplaced?: UnplacedSales }) {
   const [hover, setHover] = useState<number | null>(null);
   if (data.length !== 24) return null;
 
@@ -44,6 +44,11 @@ export default function HourlyChart({ data, window: win }: { data: HourPoint[]; 
         <span><i className="sw hour-value" /> Valor (pagos)</span>
         <span><i className="sw gasto" /> Gasto (con IVA)</span>
         {restricted && <span><i className="sw window" /> Horario elegido</span>}
+        {unplaced && unplaced.ventas > 0 && (
+          <span title="Pagos registrados en otro día que su fecha: cuentan en el día, pero su hora de registro no es la del pago">
+            Sin hora (registrado tarde): {formatInt(unplaced.ventas)} {unplaced.ventas === 1 ? "venta" : "ventas"} · {formatMoney(unplaced.valor)}
+          </span>
+        )}
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Ventas por hora de registro del pago. ${total} ventas${total > 0 ? `; la hora con más ventas es ${hourLabel(peak.hour)} con ${peak.ventas}` : ""}.`} preserveAspectRatio="xMidYMid meet" onMouseLeave={() => setHover(null)}>
         {ticks.map((t) => (

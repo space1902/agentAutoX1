@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { useMemo, useState } from "react";
 import { COUNTRY_NAMES, SOURCE_LABEL, countryName, formatMoney, type Voucher, type VoucherStatus } from "../../lib/adsApi";
 import {
@@ -11,6 +12,8 @@ import {
   type VoucherFilters,
   type VoucherState,
 } from "../../lib/adsFilters";
+import { nextSort, sortVouchers, type VoucherSort, type VoucherSortKey } from "../../lib/voucherSort";
+import { registeredLabel } from "../../lib/voucherTime";
 import { formatVoucherPhone, phoneDigits, voucherNote } from "../../lib/adsView";
 import { Pill } from "../ui";
 
@@ -48,6 +51,7 @@ type Pending = { key: string; kind: "accept" | "reject" };
 /** Amount being edited: first the input, then the confirmation. */
 type Editing = { key: string; text: string; step: "input" | "confirm" };
 
+
 function ClientCell({ v }: { v: Voucher }) {
   const [copied, setCopied] = useState(false);
   const phone = formatVoucherPhone(v.phone);
@@ -84,7 +88,9 @@ export default function VouchersPanel({ vouchers, filters, onFilters, accounts, 
   const [editing, setEditing] = useState<Editing | null>(null);
 
   const counts = useMemo(() => stateCounts(vouchers, filters), [vouchers, filters]);
-  const shown = useMemo(() => filterVouchers(vouchers, filters), [vouchers, filters]);
+  // null = the order the report delivers (newest day first); a header click replaces it.
+  const [sort, setSort] = useState<VoucherSort | null>(null);
+  const shown = useMemo(() => sortVouchers(filterVouchers(vouchers, filters), sort), [vouchers, filters, sort]);
   const banks = useMemo(() => voucherBanks(vouchers), [vouchers]);
   const countries = useMemo(() => [...new Set(vouchers.map((v) => v.country).filter(Boolean))].sort(), [vouchers]);
   const hasNoAccount = vouchers.some((v) => v.accountId === "");
@@ -111,6 +117,18 @@ export default function VouchersPanel({ vouchers, filters, onFilters, accounts, 
       setSaving(null);
       setConfirming(null);
     }
+  };
+
+  const sortHead = (key: VoucherSortKey, label: string, numeric: boolean) => {
+    const active = sort?.key === key;
+    return (
+      <th className={numeric ? "num" : ""} aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+        <button className="ads-sort" onClick={() => setSort(nextSort(sort, key))} title={key === "date" ? "Ordenar por fecha y hora" : "Ordenar por valor"}>
+          {label}
+          {active && (sort.dir === "asc" ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden />)}
+        </button>
+      </th>
+    );
   };
 
   const chip = (id: VoucherState, label: string) => (
@@ -166,8 +184,8 @@ export default function VouchersPanel({ vouchers, filters, onFilters, accounts, 
           <table>
             <thead>
               <tr>
-                <th>Fecha</th>
-                <th className="num">Valor</th>
+                {sortHead("date", "Fecha", false)}
+                {sortHead("valor", "Valor", true)}
                 <th>Banco</th>
                 <th>Flujo</th>
                 <th>Anuncio</th>
@@ -179,7 +197,7 @@ export default function VouchersPanel({ vouchers, filters, onFilters, accounts, 
             <tbody>
               {shown.slice(0, 300).map((v) => (
                 <tr key={v.key} className={isPending(v) ? "ads-review" : ""}>
-                  <td>{v.date}{voucherNote(v) ? <span className="muted ads-sub" title="Se conserva en el historial, pero no suma en ningún total">{voucherNote(v)}</span> : null}</td>
+                  <td>{v.date}{registeredLabel(v) ? <span className="muted ads-sub">{registeredLabel(v)}</span> : null}{voucherNote(v) ? <span className="muted ads-sub" title="Se conserva en el historial, pero no suma en ningún total">{voucherNote(v)}</span> : null}</td>
                   <td className="num">
                     {editing?.key === v.key ? (
                       editing.step === "input" ? (
